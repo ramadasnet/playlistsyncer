@@ -153,7 +153,7 @@ Application settings use the `PLS_` prefix.
 | `PLS_SMTP_HOST`                          | SMTP server for confirmation and summary emails.                                                                                            | `smtp.mx.cloudflare.net`                                                            |
 | `PLS_SMTP_PORT`                          | SMTP server port (465 uses implicit TLS; other ports require STARTTLS).                                                                     | `465`                                                                               |
 | `PLS_SMTP_USER`                          | SMTP authentication username.                                                                                                               | `api_token`                                                                         |
-| `PLS_SMTP_PASSWORD`                      | SMTP authentication password.                                                                                                               | Unset                                                                               |
+| `PLS_SMTP_PASSWORD`                      | SMTP authentication password. Falls back to `CLOUDFLARE_API_TOKEN` when host and user are the Cloudflare defaults.                          | Unset                                                                               |
 | `PLS_SMTP_FROM`                          | Sender name and address for outgoing mail.                                                                                                  | `PlaylistSyncer <PLS_SUPPORT_EMAIL>`                                                |
 | `PLS_TASKSYNC_INTERVAL`                  | Minutes after a successful sync until the next automatic run is due; also controls the public cadence label. Must be a positive integer.    | `720` (12 hours)                                                                    |
 | `PLS_SPOTIFY_CREDENTIALS`                | Comma-separated Spotify `clientId:clientSecret` pairs, in app selection order.                                                              | Unset                                                                               |
@@ -185,7 +185,7 @@ Application settings use the `PLS_` prefix.
 Some of the environment variables are optional, and will dictate which features are enabled or disabled in the service.
 
 - Changing `PLS_TOKEN_ENCRYPTION_KEY` after deployment makes previously encrypted OAuth tokens and credentials unreadable; keep the key stable.
-- Cloudflare SMTP is the default (`smtp.mx.cloudflare.net`, user `api_token`, port 465). To send emails, set `PLS_SMTP_PASSWORD` and a sender with `PLS_SMTP_FROM` or `PLS_SUPPORT_EMAIL`; host, port, and user can be overridden.
+- Cloudflare SMTP is the default (`smtp.mx.cloudflare.net`, user `api_token`, port 465). To send emails, set `CLOUDFLARE_API_TOKEN` (or `PLS_SMTP_PASSWORD`) and a sender with `PLS_SMTP_FROM` or `PLS_SUPPORT_EMAIL`; host, port, and user can be overridden. `CLOUDFLARE_API_TOKEN` is used only while host and user stay the Cloudflare defaults and `PLS_SMTP_PASSWORD` is unset, so it is never sent to another relay.
 - When SMTP is not configured, confirmation emails are skipped. In non-production the account page can expose a development confirmation link.
 - Provider API rate limits are configured individually, set to `0` to disable:
     - `PLS_SPOTIFY_MAX_REQUESTS_PER_MINUTE` (default 120)

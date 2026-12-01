@@ -25,7 +25,7 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 
 ## Conventions
 
-- Every env var is `PLS_`-prefixed; full list with comments in `.env.example`
+- Every env var is `PLS_`-prefixed except the shared `CLOUDFLARE_API_TOKEN` (default Cloudflare SMTP password fallback); full list with comments in `.env.example`
 - `server/preload.ts` is passed via `bun --preload` by all dev/start/PM2 commands — it fills env from Infisical when `PLS_INFISICAL_CLIENT_ID` is set; always launch through package.json scripts/Make targets, never bare `nuxt`
 - `package.json` `reviewAgents`: draft PRs → @greptile, ready PRs → @cubic
 - `admin/` is excluded from the root tsconfig, the root `nuxt.config.ts` `ignore`, and the main CI `paths-ignore`

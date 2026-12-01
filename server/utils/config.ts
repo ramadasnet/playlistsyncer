@@ -65,6 +65,9 @@ const appUrl = z
     .transform((value) => new URL(value).origin)
     .prefault(() => resolveAppUrl({NODE_ENV: process.env.NODE_ENV}))
 
+export const cloudflareSmtpHost = "smtp.mx.cloudflare.net"
+export const cloudflareSmtpUser = "api_token"
+
 const serverConfigSchema = z.object({
     appUrl: z.preprocess((value) => (value === "" ? undefined : value), appUrl),
     mongodbUri: optionalCredential,
@@ -95,11 +98,12 @@ const serverConfigSchema = z.object({
     amazonMaxRequestsPerMinute: requestsPerMinute(60),
     userProviderRequestsPerMinute: requestsPerMinute(40),
     syncIntervalMinutes: z.coerce.number().int().min(1).default(defaultSyncIntervalMinutes),
-    smtpHost: optionalCredential.default("smtp.mx.cloudflare.net"),
+    smtpHost: optionalCredential.default(cloudflareSmtpHost),
     smtpPort: optionalPort,
-    smtpUser: optionalCredential.default("api_token"),
+    smtpUser: optionalCredential.default(cloudflareSmtpUser),
     smtpPassword: optionalCredential,
     smtpFrom: optionalCredential,
+    cloudflareApiToken: optionalCredential,
     safeMode: booleanFlag,
     extensionRedirectUris: urlList,
     userWebhookUrls: webhookUrlList,
@@ -160,6 +164,7 @@ export const serverConfigKeys = {
     smtpUser: "PLS_SMTP_USER",
     smtpPassword: "PLS_SMTP_PASSWORD",
     smtpFrom: "PLS_SMTP_FROM",
+    cloudflareApiToken: "CLOUDFLARE_API_TOKEN",
     safeMode: "PLS_SAFE_MODE",
     extensionRedirectUris: "PLS_EXTENSION_REDIRECT_URIS",
     userWebhookUrls: "PLS_USER_WEBHOOK_URLS",

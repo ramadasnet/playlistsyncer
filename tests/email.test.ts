@@ -13,8 +13,8 @@ import {
     prepareEmailConfirmation
 } from "../server/domain/auth/email"
 import {hasVerifiedProviderEmail, newUserFromOAuthProfile, oauthRedirectAfterLogin} from "../server/domain/auth/oauth"
-import {isMailConfigured, sendMail} from "../server/domain/mail/send"
-import {parseServerConfig} from "../server/utils/config"
+import {isMailConfigured, sendMail, smtpPassword} from "../server/domain/mail/send"
+import {getEnvironmentConfig, parseServerConfig} from "../server/utils/config"
 
 const now = new Date("2026-09-07T12:00:00.000Z")
 const secret = "test-session-secret"
@@ -160,5 +160,17 @@ describe("mail configuration", () => {
             if (supportEmail === undefined) delete process.env.PLS_SUPPORT_EMAIL
             else process.env.PLS_SUPPORT_EMAIL = supportEmail
         }
+    })
+})
+
+describe("SMTP password", () => {
+    test("falls back to CLOUDFLARE_API_TOKEN only for the default Cloudflare SMTP profile", () => {
+        const cloudflareApiToken = "cloudflare-token"
+        expect(smtpPassword(parseServerConfig({cloudflareApiToken}))).toBe(cloudflareApiToken)
+        expect(smtpPassword(parseServerConfig({cloudflareApiToken, smtpPassword: "smtp-password"}))).toBe("smtp-password")
+        expect(smtpPassword(parseServerConfig({cloudflareApiToken, smtpHost: "smtp.example.com"}))).toBeUndefined()
+        expect(smtpPassword(parseServerConfig({cloudflareApiToken, smtpUser: "custom-user"}))).toBeUndefined()
+        expect(smtpPassword(parseServerConfig({}))).toBeUndefined()
+        expect(smtpPassword(parseServerConfig(getEnvironmentConfig({CLOUDFLARE_API_TOKEN: cloudflareApiToken})))).toBe(cloudflareApiToken)
     })
 })
