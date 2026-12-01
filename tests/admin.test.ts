@@ -324,7 +324,8 @@ describe("application settings", () => {
             const cleared = await patch(revision, {smtpPassword: ""})
             expect(cleared.status).toBe(200)
             expect(secrets.get("PLS_SMTP_PASSWORD")).toBe("")
-            expect(getServerConfig().smtpPassword).toBeUndefined()
+            // Saved settings apply on restart; the running process keeps its startup configuration.
+            expect(getServerConfig().smtpPassword).toBe("deployment-password")
 
             secrets.delete("PLS_SMTP_HOST")
             expect(mergeRuntimeSettings((await readRuntimeSettings()).values).smtpHost).toBe("smtp.deployment.example")

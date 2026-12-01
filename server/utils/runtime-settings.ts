@@ -1,6 +1,6 @@
 import {createHmac} from "node:crypto"
 import {z} from "zod"
-import {applyServerConfig, getEnvironmentConfig, isPublicAppOrigin, parseServerConfig, serverConfigKeys} from "./config"
+import {getEnvironmentConfig, isPublicAppOrigin, parseServerConfig, serverConfigKeys} from "./config"
 import {infisicalFallback, readInfisicalSecrets, runtimeInfisicalConnection, saveInfisicalSecrets} from "./infisical"
 
 export const settingGroups = [
@@ -20,7 +20,14 @@ export const settingGroups = [
     },
     {
         label: "SMTP",
-        fields: {smtpHost: {label: "Host"}, smtpPort: {label: "Port"}, smtpUser: {label: "Username"}, smtpPassword: {label: "Password", secret: true}, smtpFrom: {label: "From address"}}
+        fields: {
+            smtpHost: {label: "Host"},
+            smtpPort: {label: "Port"},
+            smtpUser: {label: "Username"},
+            smtpPassword: {label: "Password", secret: true},
+            smtpFrom: {label: "From address"},
+            cloudflareApiToken: {label: "Cloudflare API token", secret: true, hint: "Password for the default Cloudflare SMTP host and user when Password is not set"}
+        }
     },
     {
         label: "Application",
@@ -135,7 +142,6 @@ export function updateRuntimeSettings({revision, changes}: SettingsUpdate) {
 
         const saved = await readRuntimeSettings(connection)
         if (entries.some(([name, value]) => saved.values[name] !== value)) throw new Error("Saved settings are not yet visible in Infisical")
-        applyServerConfig(mergeRuntimeSettings(saved.values))
         return saved
     })
     pendingUpdate = update.then(
