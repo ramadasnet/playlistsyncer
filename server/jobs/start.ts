@@ -5,6 +5,7 @@ import {ensureIndexes} from "../data/collections"
 import {assertStartupConfig, getServerConfig} from "../utils/config"
 import {closeDatabase} from "../utils/database"
 import logger from "../utils/logger"
+import {readSetting} from "../utils/settings"
 import {drainSyncRuns} from "../utils/shutdown"
 import {createJobsApp} from "./app"
 import {drainNonSyncRequests} from "./requests"
@@ -13,11 +14,11 @@ import {createJobScheduler, loadJobSchedule} from "./schedule"
 const scheduler = createJobScheduler()
 
 // Read the jobs listener port without using the website PORT.
-export function resolveJobsPort(raw = process.env.PLS_JOBS_PORT): number {
+export function resolveJobsPort(raw: unknown = readSetting("jobs.port")): number {
     if (raw === undefined || raw === "") return 3008
     const port = Number(raw)
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error("PLS_JOBS_PORT must be an integer from 1 to 65535")
+        throw new Error("jobs.port must be an integer from 1 to 65535")
     }
     return port
 }
@@ -27,11 +28,11 @@ export async function startJobsServer(): Promise<Server> {
     logger.info("Jobs.startup", `PID ${process.pid}`, `Environment ${process.env.NODE_ENV || "development"}`)
     assertStartupConfig("jobs")
     if (!getServerConfig().mongodbUri) {
-        throw new Error("PLS_MONGODB_URI is not configured")
+        throw new Error("mongodb.uri is not configured")
     }
     const config = getServerConfig()
     if (config.safeMode) {
-        logger.warn("Jobs.startup", "PLS_SAFE_MODE is enabled; music providers will not be written")
+        logger.warn("Jobs.startup", "app.safeMode is enabled; music providers will not be written")
     }
     // Only this process creates indexes, so the website does not race the same startup.
     logger.info("Jobs.startup", "Ensuring MongoDB indexes")

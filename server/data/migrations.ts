@@ -50,7 +50,7 @@ const migrations = [
                 .toArray()
             // Without a configured app these accounts cannot be assigned, and recording the migration would leave them out for good.
             if (!primaryClientId && accounts.some((account) => !account.oauthClientId)) {
-                throw new Error("Configure PLS_SPOTIFY_CREDENTIALS before running this migration: Spotify accounts without a recorded app need one")
+                throw new Error("Configure spotify.credentials before running this migration: Spotify accounts without a recorded app need one")
             }
             let updated = 0
             for (const account of accounts) {

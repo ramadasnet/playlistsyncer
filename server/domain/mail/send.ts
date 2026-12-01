@@ -3,6 +3,7 @@ import nodemailer from "nodemailer"
 import {cloudflareSmtpHost, cloudflareSmtpUser, getServerConfig, type ServerConfig} from "../../utils/config"
 import logger from "../../utils/logger"
 import {getDatabase} from "../../utils/database"
+import {readSetting} from "../../utils/settings"
 
 export interface OutboundEmail {
     to: string
@@ -20,7 +21,7 @@ export interface MailMetrics {
 
 // Check whether an SMTP host and sender address are configured.
 export function isMailConfigured(config: Pick<ServerConfig, "smtpHost" | "smtpFrom"> = getServerConfig()): boolean {
-    return Boolean(config.smtpHost && (config.smtpFrom || process.env.PLS_SUPPORT_EMAIL))
+    return Boolean(config.smtpHost && (config.smtpFrom || readSetting("app.supportEmail")))
 }
 
 // CLOUDFLARE_API_TOKEN authenticates only the default Cloudflare SMTP profile, never a custom relay.
@@ -30,7 +31,7 @@ export function smtpPassword(config: Pick<ServerConfig, "smtpHost" | "smtpUser" 
 }
 
 function mailFrom(config: ServerConfig): string {
-    return config.smtpFrom || `PlaylistSyncer <${process.env.PLS_SUPPORT_EMAIL}>`
+    return config.smtpFrom || `PlaylistSyncer <${readSetting("app.supportEmail")}>`
 }
 
 // Metrics are best-effort. A short write limit keeps a stalled counter from blocking delivery or a duplicate retry.

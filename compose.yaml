@@ -7,7 +7,7 @@ services:
         env_file: .env
         environment:
             HOST: 0.0.0.0
-            PLS_MONGODB_URI: mongodb://mongodb:27017/playlistsync
+            PLS_mongodb_uri: mongodb://mongodb:27017/playlistsync
             PORT: 3007
         ports:
             - "3007:3007"
@@ -31,8 +31,8 @@ services:
         env_file: .env
         environment:
             HOST: 0.0.0.0
-            PLS_MONGODB_URI: mongodb://mongodb:27017/playlistsync
-            PLS_JOBS_PORT: 3008
+            PLS_mongodb_uri: mongodb://mongodb:27017/playlistsync
+            PLS_jobs_port: 3008
         ports:
             - "127.0.0.1:3008:3008"
         depends_on:

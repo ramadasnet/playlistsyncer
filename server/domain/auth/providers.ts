@@ -236,7 +236,7 @@ export interface SpotifyAppCredentials {
 }
 
 // Spotify dev apps cap the registered users, so several apps can be pooled and rotated.
-// The first pair in PLS_SPOTIFY_CREDENTIALS leads the pool.
+// The first pair in spotify.credentials leads the pool.
 export function spotifyCredentialPool(config: ServerConfig = getServerConfig()): SpotifyAppCredentials[] {
     const pool: SpotifyAppCredentials[] = []
     for (const entry of config.spotifyCredentials) {
@@ -253,7 +253,7 @@ export function getOAuthProvider(provider: Provider, oauthClientId?: string): Om
         const pool = spotifyCredentialPool()
         const credentials = oauthClientId ? pool.find((entry) => entry.clientId === oauthClientId) : pool[0]
         if (!credentials) {
-            throw createError({statusCode: 503, statusMessage: "Missing required configuration: PLS_SPOTIFY_CREDENTIALS"})
+            throw createError({statusCode: 503, statusMessage: "Missing required configuration: spotify.credentials"})
         }
         return {...oauthProviders.spotify, clientId: credentials.clientId, clientSecret: credentials.clientSecret}
     }

@@ -13,7 +13,7 @@ export default defineNitroPlugin((nitroApp) => {
         process.exit(1)
     }
     if (getServerConfig().safeMode) {
-        logger.warn("PlaylistSync.startup", "PLS_SAFE_MODE is enabled; music providers will not be written")
+        logger.warn("PlaylistSync.startup", "app.safeMode is enabled; music providers will not be written")
     }
     logger.info("PlaylistSync.startup", `URL: ${getServerConfig().appUrl}`)
 

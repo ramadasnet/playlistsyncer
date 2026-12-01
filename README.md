@@ -64,15 +64,15 @@ After the normal root dependency installation, run `bun run admin:dev` to serve 
 
 Admin settings are server-only:
 
-| Variable                         | Description                                                                         | Default                 |
-| -------------------------------- | ----------------------------------------------------------------------------------- | ----------------------- |
-| `PLS_ADMIN_URL`                  | Exact external origin; HTTPS is required in production                              | `http://localhost:3009` |
-| `PLS_ADMIN_GOOGLE_CLIENT_ID`     | Google OAuth web client ID for staff login                                          | Unset                   |
-| `PLS_ADMIN_GOOGLE_CLIENT_SECRET` | Corresponding Google client secret                                                  | Unset                   |
-| `PLS_ADMIN_ALLOWED_EMAILS`       | Comma-separated verified Google email addresses permitted to administer the service | Empty; nobody allowed   |
-| `PLS_ADMIN_SESSION_HOURS`        | Absolute session lifetime, from 1 to 24 hours                                       | `8`                     |
+| Variable                        | Description                                                                         | Default                 |
+| ------------------------------- | ----------------------------------------------------------------------------------- | ----------------------- |
+| `PLS_admin_url`                 | Exact external origin; HTTPS is required in production                              | `http://localhost:3009` |
+| `PLS_admin_google_clientId`     | Google OAuth web client ID for staff login                                          | Unset                   |
+| `PLS_admin_google_clientSecret` | Corresponding Google client secret                                                  | Unset                   |
+| `PLS_admin_allowedEmails`       | Comma-separated verified Google email addresses permitted to administer the service | Empty; nobody allowed   |
+| `PLS_admin_sessionHours`        | Absolute session lifetime, from 1 to 24 hours                                       | `8`                     |
 
-Set `PLS_ADMIN_ALLOWED_EMAILS=igor@ramadas.net` in production. Create a Google OAuth **Web application** client, enable the `openid email profile` scopes, and register these exact authorized redirect URIs for the relevant environments:
+Set `PLS_admin_allowedEmails=igor@ramadas.net` in production. Create a Google OAuth **Web application** client, enable the `openid email profile` scopes, and register these exact authorized redirect URIs for the relevant environments:
 
 - `http://localhost:3009/api/auth/callback`
 
@@ -107,7 +107,7 @@ An already authenticated user may explicitly link another provider account, but 
 
 Spotify and Amazon Music do not approve new API integrations, so the PlaylistSyncer extension for Chrome and Firefox (in `extension/`) runs their provider requests in the user's own browser, with the music service sign-in that the browser already has. Provider cookies and tokens never leave the browser; the server only receives playlists and tracks.
 
-- **Linking:** the extension opens `/extension/connect` through the browser's web auth flow (OAuth 2.0 authorization code with PKCE `S256`). The signed-in user clicks Allow, and the extension exchanges the one-time code at `POST /api/extension/token` for an opaque bearer token. Only the hash of the code and of the token is stored, and the redirect URL must exactly match one in `PLS_EXTENSION_REDIRECT_URIS`.
+- **Linking:** the extension opens `/extension/connect` through the browser's web auth flow (OAuth 2.0 authorization code with PKCE `S256`). The signed-in user clicks Allow, and the extension exchanges the one-time code at `POST /api/extension/token` for an opaque bearer token. Only the hash of the code and of the token is stored, and the redirect URL must exactly match one in `PLS_app_extensionRedirectUris`.
 - **Accounts:** each poll reports the provider sessions found in the browser. The server adds them as provider accounts connected through the extension, unless the user already connected that provider with OAuth. These accounts cannot be used to sign in.
 - **Commands:** sync code calls the same provider adapter interface. For extension accounts, the adapter queues commands that the extension picks up with `POST /api/extension/poll` and answers with `POST /api/extension/results`. The queue is in memory, so the website must run as a single instance.
 - **Scheduling:** tasks that use an extension account are marked as running in the browser, and the jobs process skips them. The extension asks the website to start due tasks at most every 30 minutes, and only while the system has been idle or locked for a minute. Polling stays live while a sync runs, while the website is the active tab, or right after the extension popup is used, so manual runs and task creation still work right away; otherwise the extension sleeps. The website shows these tasks and accounts with a "Runs in your browser" badge and the extension's online status.
@@ -125,153 +125,155 @@ Development logging output is timestamped and includes `INFO`, `WARN`, or `ERROR
 
 Secrets will be masked automatically, except for `DEBUG` which might contain the full response or request trail.
 
+## Settings
+
+Settings are loaded with SetMeUp. `settings.json` holds the production defaults (no credentials or other secrets), and `settings.development.json` only the overrides for local development; `settings.<NODE_ENV>.json` is loaded over `settings.json`. Any setting can be overridden by an environment variable or Infisical secret named `PLS_` plus its path in `settings.json`, with `_` between levels: `smtp.password` is `PLS_smtp_password`, `admin.google.clientId` is `PLS_admin_google_clientId`. An empty variable is ignored, so the settings files keep providing that default. List settings take comma-separated values in a variable. `CLOUDFLARE_API_TOKEN` is the one shared variable without the prefix.
+
 ## Environment variables
 
-Application settings use the `PLS_` prefix.
-
-| Variable                                 | Description                                                                                                                                 | Default when unset                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `NODE_ENV`                               | Runtime mode; production enables secure cookies and production logging.                                                                     | `development` locally; PM2 sets `production`                                        |
-| `HOST`                                   | Address the production HTTP server binds to.                                                                                                | `localhost` in dev; PM2 sets `0.0.0.0` for the website                              |
-| `PORT`                                   | Port the production HTTP server listens on.                                                                                                 | `3007`                                                                              |
-| `PLS_JOBS_PORT`                          | Port the separate scheduled-jobs HTTP server listens on.                                                                                    | `3008`                                                                              |
-| `NITRO_BUN_IDLE_TIMEOUT`                 | Seconds the website keeps an idle request open (Bun's maximum is 255).                                                                      | Bun's 10 s; PM2 sets `255` for the website                                          |
-| `NITRO_PRESET`                           | Nuxt build output target.                                                                                                                   | `bun` (also set by the build script)                                                |
-| `PLS_APP_URL`                            | Base app URL including http(s); used for OAuth callbacks and origin checks. Production requires a public `https` origin.                    | `http://localhost:3007` in development; `https://playlistsyncer.com/` in production |
-| `PLS_APP_NAME`                           | Public application name.                                                                                                                    | `PlaylistSyncer`                                                                    |
-| `PLS_DEVTOOLS`                           | Enable Nuxt DevTools only when set to `true`.                                                                                               | `false`                                                                             |
-| `PLS_SUPPORT_EMAIL`                      | Public support address and fallback SMTP sender address.                                                                                    | Unset                                                                               |
-| `PLS_CHATLAB_HELP_URL`                   | Public ChatLab help-chat iframe URL. Must be served from `https://api.chatlab.com` (CSP `frame-src`).                                       | PlaylistSyncer ChatLab chatbot                                                      |
-| `PLS_JSON_LOGGING`                       | Emit JSON severity logs instead of plain text                                                                                               | `false`; PM2 sets `true` for the website                                            |
-| `PLS_SHUTDOWN_TIMEOUT_SECONDS`           | Seconds a stopping process waits for its in-flight sync runs before marking them failed; keep it below PM2's kill grace period.             | `8`                                                                                 |
-| `PLS_SAFE_MODE`                          | Block writes to music providers and log the intended changes.                                                                               | `false`                                                                             |
-| `PLS_SESSION_SECRET`                     | Secret used for server-side session and email-confirmation tokens.                                                                          | Unset; required for sessions and for a production website start                     |
-| `PLS_TOKEN_ENCRYPTION_KEY`               | Key material for encrypting provider tokens and OAuth verifiers.                                                                            | Unset; required for OAuth and for a production start                                |
-| `PLS_SCHEDULER_SECRET`                   | Bearer secret protecting scheduled job endpoints.                                                                                           | Unset; required for jobs and for a production jobs start                            |
-| `PLS_MONGODB_URI`                        | MongoDB connection URI.                                                                                                                     | Unset                                                                               |
-| `PLS_MONGODB_DATABASE`                   | Database name within MongoDB.                                                                                                               | `playlistsyncer`                                                                    |
-| `PLS_SMTP_HOST`                          | SMTP server for confirmation and summary emails.                                                                                            | `smtp.mx.cloudflare.net`                                                            |
-| `PLS_SMTP_PORT`                          | SMTP server port (465 uses implicit TLS; other ports require STARTTLS).                                                                     | `465`                                                                               |
-| `PLS_SMTP_USER`                          | SMTP authentication username.                                                                                                               | `api_token`                                                                         |
-| `PLS_SMTP_PASSWORD`                      | SMTP authentication password. Falls back to `CLOUDFLARE_API_TOKEN` when host and user are the Cloudflare defaults.                          | Unset                                                                               |
-| `PLS_SMTP_FROM`                          | Sender name and address for outgoing mail.                                                                                                  | `PlaylistSyncer <PLS_SUPPORT_EMAIL>`                                                |
-| `PLS_TASKSYNC_INTERVAL`                  | Minutes after a successful sync until the next automatic run is due; also controls the public cadence label. Must be a positive integer.    | `720` (12 hours)                                                                    |
-| `PLS_SPOTIFY_CREDENTIALS`                | Comma-separated Spotify `clientId:clientSecret` pairs, in app selection order.                                                              | Unset                                                                               |
-| `PLS_SPOTIFY_MAX_USERS_PER_APP`          | Registered users per Spotify app before new registrations move to the next configured pair.                                                 | `5`                                                                                 |
-| `PLS_GOOGLE_CLIENT_ID`                   | Google OAuth client ID for YouTube.                                                                                                         | Unset                                                                               |
-| `PLS_GOOGLE_CLIENT_SECRET`               | Google OAuth client secret for YouTube.                                                                                                     | Unset                                                                               |
-| `PLS_TIDAL_CLIENT_ID`                    | TIDAL OAuth client ID.                                                                                                                      | Unset                                                                               |
-| `PLS_TIDAL_CLIENT_SECRET`                | TIDAL OAuth client secret.                                                                                                                  | Unset                                                                               |
-| `PLS_SOUNDCLOUD_CLIENT_ID`               | SoundCloud OAuth client ID.                                                                                                                 | Unset                                                                               |
-| `PLS_SOUNDCLOUD_CLIENT_SECRET`           | SoundCloud OAuth client secret.                                                                                                             | Unset                                                                               |
-| `PLS_APPLE_TEAM_ID`                      | Apple Developer Team ID that issues the Sign in with Apple and MusicKit tokens.                                                             | Unset                                                                               |
-| `PLS_APPLE_CLIENT_ID`                    | Sign in with Apple Services ID.                                                                                                             | Unset                                                                               |
-| `PLS_APPLE_SIGNIN_KEY_ID`                | Key ID of the private key with Sign in with Apple and Media Services (MusicKit) enabled.                                                    | Unset                                                                               |
-| `PLS_APPLE_SIGNIN_PRIVATE_KEY`           | Contents of that `.p8` private key; newlines may be written as `\n`.                                                                        | Unset                                                                               |
-| `PLS_AMAZON_CLIENT_ID`                   | Login with Amazon client ID.                                                                                                                | Unset                                                                               |
-| `PLS_AMAZON_CLIENT_SECRET`               | Login with Amazon client secret.                                                                                                            | Unset                                                                               |
-| `PLS_AMAZON_MUSIC_API_BASE_URL`          | Reserved endpoint for an approved Amazon Music partner API.                                                                                 | Unset                                                                               |
-| `PLS_EXTENSION_REDIRECT_URIS`            | Comma-separated redirect URLs of the published browser extensions; setting it turns the browser extension on.                               | Unset; the browser extension is off                                                 |
-| `PLS_SPOTIFY_MAX_REQUESTS_PER_MINUTE`    | Shared Spotify request pacing; `0` disables pacing.                                                                                         | `120`                                                                               |
-| `PLS_YOUTUBE_MAX_REQUESTS_PER_MINUTE`    | Shared YouTube request pacing; `0` disables pacing.                                                                                         | `300`                                                                               |
-| `PLS_TIDAL_MAX_REQUESTS_PER_MINUTE`      | Shared TIDAL request pacing; `0` disables pacing.                                                                                           | `60`                                                                                |
-| `PLS_SOUNDCLOUD_MAX_REQUESTS_PER_MINUTE` | Shared SoundCloud request pacing; `0` disables pacing.                                                                                      | `60`                                                                                |
-| `PLS_APPLE_MAX_REQUESTS_PER_MINUTE`      | Shared Apple Music request pacing; `0` disables pacing.                                                                                     | `120`                                                                               |
-| `PLS_AMAZON_MAX_REQUESTS_PER_MINUTE`     | Shared Amazon request pacing; `0` disables pacing.                                                                                          | `60`                                                                                |
-| `PLS_USER_PROVIDER_REQUESTS_PER_MINUTE`  | Requests one user can make per minute, counted separately on each web process, to routes that call music providers; `0` disables the limit. | `30`                                                                                |
+| Variable                              | Description                                                                                                                                 | Default when unset                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `NODE_ENV`                            | Runtime mode; production enables secure cookies and production logging.                                                                     | `development` locally; PM2 sets `production`                                        |
+| `HOST`                                | Address the production HTTP server binds to.                                                                                                | `localhost` in dev; PM2 sets `0.0.0.0` for the website                              |
+| `PORT`                                | Port the production HTTP server listens on.                                                                                                 | `3007`                                                                              |
+| `PLS_jobs_port`                       | Port the separate scheduled-jobs HTTP server listens on.                                                                                    | `3008`                                                                              |
+| `NITRO_BUN_IDLE_TIMEOUT`              | Seconds the website keeps an idle request open (Bun's maximum is 255).                                                                      | Bun's 10 s; PM2 sets `255` for the website                                          |
+| `NITRO_PRESET`                        | Nuxt build output target.                                                                                                                   | `bun` (also set by the build script)                                                |
+| `PLS_app_url`                         | Base app URL including http(s); used for OAuth callbacks and origin checks. Production requires a public `https` origin.                    | `http://localhost:3007` in development; `https://playlistsyncer.com/` in production |
+| `PLS_app_name`                        | Public application name.                                                                                                                    | `PlaylistSyncer`                                                                    |
+| `PLS_app_devtools`                    | Enable Nuxt DevTools only when set to `true`.                                                                                               | `false`                                                                             |
+| `PLS_app_supportEmail`                | Public support address and fallback SMTP sender address.                                                                                    | Unset                                                                               |
+| `PLS_app_chatlabHelpUrl`              | Public ChatLab help-chat iframe URL. Must be served from `https://api.chatlab.com` (CSP `frame-src`).                                       | PlaylistSyncer ChatLab chatbot                                                      |
+| `PLS_logging_json`                    | Emit JSON severity logs instead of plain text                                                                                               | `false`; PM2 sets `true` for the website                                            |
+| `PLS_app_shutdownTimeoutSeconds`      | Seconds a stopping process waits for its in-flight sync runs before marking them failed; keep it below PM2's kill grace period.             | `8`                                                                                 |
+| `PLS_app_safeMode`                    | Block writes to music providers and log the intended changes.                                                                               | `false`                                                                             |
+| `PLS_security_sessionSecret`          | Secret used for server-side session and email-confirmation tokens.                                                                          | Unset; required for sessions and for a production website start                     |
+| `PLS_security_tokenEncryptionKey`     | Key material for encrypting provider tokens and OAuth verifiers.                                                                            | Unset; required for OAuth and for a production start                                |
+| `PLS_security_schedulerSecret`        | Bearer secret protecting scheduled job endpoints.                                                                                           | Unset; required for jobs and for a production jobs start                            |
+| `PLS_mongodb_uri`                     | MongoDB connection URI.                                                                                                                     | Unset                                                                               |
+| `PLS_mongodb_database`                | Database name within MongoDB.                                                                                                               | `playlistsyncer`                                                                    |
+| `PLS_smtp_host`                       | SMTP server for confirmation and summary emails.                                                                                            | `smtp.mx.cloudflare.net`                                                            |
+| `PLS_smtp_port`                       | SMTP server port (465 uses implicit TLS; other ports require STARTTLS).                                                                     | `465`                                                                               |
+| `PLS_smtp_user`                       | SMTP authentication username.                                                                                                               | `api_token`                                                                         |
+| `PLS_smtp_password`                   | SMTP authentication password. Falls back to `CLOUDFLARE_API_TOKEN` when host and user are the Cloudflare defaults.                          | Unset                                                                               |
+| `PLS_smtp_from`                       | Sender name and address for outgoing mail.                                                                                                  | `PlaylistSyncer <PLS_app_supportEmail>`                                             |
+| `PLS_sync_intervalMinutes`            | Minutes after a successful sync until the next automatic run is due; also controls the public cadence label. Must be a positive integer.    | `720` (12 hours)                                                                    |
+| `PLS_spotify_credentials`             | Comma-separated Spotify `clientId:clientSecret` pairs, in app selection order.                                                              | Unset                                                                               |
+| `PLS_spotify_maxUsersPerApp`          | Registered users per Spotify app before new registrations move to the next configured pair.                                                 | `5`                                                                                 |
+| `PLS_google_clientId`                 | Google OAuth client ID for YouTube.                                                                                                         | Unset                                                                               |
+| `PLS_google_clientSecret`             | Google OAuth client secret for YouTube.                                                                                                     | Unset                                                                               |
+| `PLS_tidal_clientId`                  | TIDAL OAuth client ID.                                                                                                                      | Unset                                                                               |
+| `PLS_tidal_clientSecret`              | TIDAL OAuth client secret.                                                                                                                  | Unset                                                                               |
+| `PLS_soundcloud_clientId`             | SoundCloud OAuth client ID.                                                                                                                 | Unset                                                                               |
+| `PLS_soundcloud_clientSecret`         | SoundCloud OAuth client secret.                                                                                                             | Unset                                                                               |
+| `PLS_apple_teamId`                    | Apple Developer Team ID that issues the Sign in with Apple and MusicKit tokens.                                                             | Unset                                                                               |
+| `PLS_apple_clientId`                  | Sign in with Apple Services ID.                                                                                                             | Unset                                                                               |
+| `PLS_apple_signinKeyId`               | Key ID of the private key with Sign in with Apple and Media Services (MusicKit) enabled.                                                    | Unset                                                                               |
+| `PLS_apple_signinPrivateKey`          | Contents of that `.p8` private key; newlines may be written as `\n`.                                                                        | Unset                                                                               |
+| `PLS_amazon_clientId`                 | Login with Amazon client ID.                                                                                                                | Unset                                                                               |
+| `PLS_amazon_clientSecret`             | Login with Amazon client secret.                                                                                                            | Unset                                                                               |
+| `PLS_amazon_musicApiBaseUrl`          | Reserved endpoint for an approved Amazon Music partner API.                                                                                 | Unset                                                                               |
+| `PLS_app_extensionRedirectUris`       | Comma-separated redirect URLs of the published browser extensions; setting it turns the browser extension on.                               | Unset; the browser extension is off                                                 |
+| `PLS_spotify_maxRequestsPerMinute`    | Shared Spotify request pacing; `0` disables pacing.                                                                                         | `120`                                                                               |
+| `PLS_youtube_maxRequestsPerMinute`    | Shared YouTube request pacing; `0` disables pacing.                                                                                         | `300`                                                                               |
+| `PLS_tidal_maxRequestsPerMinute`      | Shared TIDAL request pacing; `0` disables pacing.                                                                                           | `60`                                                                                |
+| `PLS_soundcloud_maxRequestsPerMinute` | Shared SoundCloud request pacing; `0` disables pacing.                                                                                      | `60`                                                                                |
+| `PLS_apple_maxRequestsPerMinute`      | Shared Apple Music request pacing; `0` disables pacing.                                                                                     | `120`                                                                               |
+| `PLS_amazon_maxRequestsPerMinute`     | Shared Amazon request pacing; `0` disables pacing.                                                                                          | `60`                                                                                |
+| `PLS_users_providerRequestsPerMinute` | Requests one user can make per minute, counted separately on each web process, to routes that call music providers; `0` disables the limit. | `30`                                                                                |
 
 ## Setup guide
 
 Some of the environment variables are optional, and will dictate which features are enabled or disabled in the service.
 
-- Changing `PLS_TOKEN_ENCRYPTION_KEY` after deployment makes previously encrypted OAuth tokens and credentials unreadable; keep the key stable.
-- Cloudflare SMTP is the default (`smtp.mx.cloudflare.net`, user `api_token`, port 465). To send emails, set `CLOUDFLARE_API_TOKEN` (or `PLS_SMTP_PASSWORD`) and a sender with `PLS_SMTP_FROM` or `PLS_SUPPORT_EMAIL`; host, port, and user can be overridden. `CLOUDFLARE_API_TOKEN` is used only while host and user stay the Cloudflare defaults and `PLS_SMTP_PASSWORD` is unset, so it is never sent to another relay.
+- Changing `PLS_security_tokenEncryptionKey` after deployment makes previously encrypted OAuth tokens and credentials unreadable; keep the key stable.
+- Cloudflare SMTP is the default (`smtp.mx.cloudflare.net`, user `api_token`, port 465). To send emails, set `CLOUDFLARE_API_TOKEN` (or `PLS_smtp_password`) and a sender with `PLS_smtp_from` or `PLS_app_supportEmail`; host, port, and user can be overridden. `CLOUDFLARE_API_TOKEN` is used only while host and user stay the Cloudflare defaults and `PLS_smtp_password` is unset, so it is never sent to another relay.
 - When SMTP is not configured, confirmation emails are skipped. In non-production the account page can expose a development confirmation link.
 - Provider API rate limits are configured individually, set to `0` to disable:
-    - `PLS_SPOTIFY_MAX_REQUESTS_PER_MINUTE` (default 120)
-    - `PLS_YOUTUBE_MAX_REQUESTS_PER_MINUTE` (default 300)
-    - `PLS_TIDAL_MAX_REQUESTS_PER_MINUTE` (default 60)
-    - `PLS_SOUNDCLOUD_MAX_REQUESTS_PER_MINUTE` (default 60)
-    - `PLS_APPLE_MAX_REQUESTS_PER_MINUTE` (default 120)
-    - `PLS_AMAZON_MAX_REQUESTS_PER_MINUTE` (default 60)
-- `PLS_USER_PROVIDER_REQUESTS_PER_MINUTE` (default 40) caps how often one user can load playlists, request match suggestions, or start syncs, so a single account cannot use up the shared provider limits. Each user can also request at most 5 confirmation emails per hour. Both caps are counted in memory on each web process, so another process keeps its own count.
+    - `PLS_spotify_maxRequestsPerMinute` (default 120)
+    - `PLS_youtube_maxRequestsPerMinute` (default 300)
+    - `PLS_tidal_maxRequestsPerMinute` (default 60)
+    - `PLS_soundcloud_maxRequestsPerMinute` (default 60)
+    - `PLS_apple_maxRequestsPerMinute` (default 120)
+    - `PLS_amazon_maxRequestsPerMinute` (default 60)
+- `PLS_users_providerRequestsPerMinute` (default 40) caps how often one user can load playlists, request match suggestions, or start syncs, so a single account cannot use up the shared provider limits. Each user can also request at most 5 confirmation emails per hour. Both caps are counted in memory on each web process, so another process keeps its own count.
 
 ### Spotify
 
-Create a Spotify Web API app and set `PLS_SPOTIFY_CREDENTIALS` to its `clientId:clientSecret` pair. For multiple apps, separate the pairs with commas:
+Create a Spotify Web API app and set `PLS_spotify_credentials` to its `clientId:clientSecret` pair. For multiple apps, separate the pairs with commas:
 
 ```dotenv
-PLS_SPOTIFY_CREDENTIALS=client-id-1:client-secret-1,client-id-2:client-secret-2
+PLS_spotify_credentials=client-id-1:client-secret-1,client-id-2:client-secret-2
 ```
 
-The first pair is the default app. New registrations move to the next pair once an app reaches `PLS_SPOTIFY_MAX_USERS_PER_APP` (default `5`); returning users keep their assigned app. Without any pairs, Spotify is disabled.
+The first pair is the default app. New registrations move to the next pair once an app reaches `PLS_spotify_maxUsersPerApp` (default `5`); returning users keep their assigned app. Without any pairs, Spotify is disabled.
 
-The separate `PLS_SPOTIFY_CLIENT_ID` and `PLS_SPOTIFY_CLIENT_SECRET` settings are no longer read. When upgrading, put that existing pair first in `PLS_SPOTIFY_CREDENTIALS`, followed by any additional apps. Keep the same client IDs and secrets so existing accounts can still log in and refresh tokens; legacy accounts without an app assignment use the first pair.
+The separate `PLS_SPOTIFY_CLIENT_ID` and `PLS_SPOTIFY_CLIENT_SECRET` settings are no longer read. When upgrading, put that existing pair first in `PLS_spotify_credentials`, followed by any additional apps. Keep the same client IDs and secrets so existing accounts can still log in and refresh tokens; legacy accounts without an app assignment use the first pair.
 
 Register this redirect URI exactly in every Spotify app:
 
 ```text
-${PLS_APP_URL}/api/auth/spotify/callback
+${PLS_app_url}/api/auth/spotify/callback
 ```
 
 Scopes requested: `user-read-email`, `playlist-read-private`, `playlist-read-collaborative`, `playlist-modify-private`, and `playlist-modify-public`. Current Spotify policy may require Premium and development-mode user allowlisting during testing.
 
 ### Google / YouTube Music
 
-Enable YouTube Data API v3, configure the OAuth consent screen, create a Web application OAuth client, and supply `PLS_GOOGLE_CLIENT_ID` and `PLS_GOOGLE_CLIENT_SECRET`.
+Enable YouTube Data API v3, configure the OAuth consent screen, create a Web application OAuth client, and supply `PLS_google_clientId` and `PLS_google_clientSecret`.
 
 Register this redirect URI exactly:
 
 ```text
-${PLS_APP_URL}/api/auth/youtube/callback
+${PLS_app_url}/api/auth/youtube/callback
 ```
 
 Scopes requested: `openid`, `email`, `profile`, and `https://www.googleapis.com/auth/youtube`. Add test users while the consent screen is in testing mode.
 
 ### TIDAL
 
-Create a TIDAL Developer Platform app and supply `PLS_TIDAL_CLIENT_ID` and `PLS_TIDAL_CLIENT_SECRET`.
+Create a TIDAL Developer Platform app and supply `PLS_tidal_clientId` and `PLS_tidal_clientSecret`.
 
 Register this redirect URI exactly:
 
 ```text
-${PLS_APP_URL}/api/auth/tidal/callback
+${PLS_app_url}/api/auth/tidal/callback
 ```
 
 Scopes requested: `user.read`, `playlists.read`, `playlists.write`, and `search.read`.
 
 ### SoundCloud
 
-Create a SoundCloud app and supply `PLS_SOUNDCLOUD_CLIENT_ID` and `PLS_SOUNDCLOUD_CLIENT_SECRET`. SoundCloud currently requires an Artist Pro account to register an application. PlaylistSyncer does not ship with SoundCloud credentials.
+Create a SoundCloud app and supply `PLS_soundcloud_clientId` and `PLS_soundcloud_clientSecret`. SoundCloud currently requires an Artist Pro account to register an application. PlaylistSyncer does not ship with SoundCloud credentials.
 
 Register this redirect URI exactly:
 
 ```text
-${PLS_APP_URL}/api/auth/soundcloud/callback
+${PLS_app_url}/api/auth/soundcloud/callback
 ```
 
 SoundCloud's authorization-code flow does not use OAuth scopes. The app sends PKCE (`S256`) and exchanges the code with the client id, client secret, and code verifier. `/me` does not include an email address, so a first login continues on the account page until an email is added and confirmed.
 
-Created playlists are private. SoundCloud updates playlist membership by replacing the full track list (track URNs), not by adding or removing individual items. Replacements of one playlist run one at a time in this process. A queued removal still deletes the track from the earlier read after another write changes its position, and only as many copies as that read asked to remove. A replacement is refused when an entry has no track URN so that entry is not deleted. Tracks that SoundCloud rejects with `422` cannot be added. SoundCloud does not publish an aggregate request cap for these playlist calls; `PLS_SOUNDCLOUD_MAX_REQUESTS_PER_MINUTE` still paces this app (default 60). Their published limit applies to play streams, which PlaylistSyncer does not request.
+Created playlists are private. SoundCloud updates playlist membership by replacing the full track list (track URNs), not by adding or removing individual items. Replacements of one playlist run one at a time in this process. A queued removal still deletes the track from the earlier read after another write changes its position, and only as many copies as that read asked to remove. A replacement is refused when an entry has no track URN so that entry is not deleted. Tracks that SoundCloud rejects with `422` cannot be added. SoundCloud does not publish an aggregate request cap for these playlist calls; `PLS_soundcloud_maxRequestsPerMinute` still paces this app (default 60). Their published limit applies to play streams, which PlaylistSyncer does not request.
 
 ### Apple Music
 
 Apple Music needs an Apple Developer Program membership. Login uses Sign in with Apple, and playlist access uses a MusicKit user token that the browser obtains with MusicKit JS. In the Apple Developer portal:
 
-1. Create an App ID with **Sign in with Apple** enabled, then a **Services ID** for the website. Its identifier is `PLS_APPLE_CLIENT_ID`.
-2. Configure the Services ID for Sign in with Apple: add the domain of `PLS_APP_URL` and register this return URL exactly:
+1. Create an App ID with **Sign in with Apple** enabled, then a **Services ID** for the website. Its identifier is `PLS_apple_clientId`.
+2. Configure the Services ID for Sign in with Apple: add the domain of `PLS_app_url` and register this return URL exactly:
 
 ```text
-${PLS_APP_URL}/api/auth/apple/callback
+${PLS_app_url}/api/auth/apple/callback
 ```
 
 3. Create a **Media ID** with **MusicKit** enabled.
 4. Create one private key. Enable **Sign in with Apple** and associate the primary App ID, and enable **Media Services** (MusicKit) and associate the Media ID. Apple's key form takes the services that key may sign for, so one `.p8` covers both.
-5. Supply `PLS_APPLE_TEAM_ID`, `PLS_APPLE_CLIENT_ID`, `PLS_APPLE_SIGNIN_KEY_ID`, and `PLS_APPLE_SIGNIN_PRIVATE_KEY`. Apple Music stays hidden until these are set.
+5. Supply `PLS_apple_teamId`, `PLS_apple_clientId`, `PLS_apple_signinKeyId`, and `PLS_apple_signinPrivateKey`. Apple Music stays hidden until these are set.
 
 Sign in with Apple requests the `name` and `email` scopes with `response_mode=form_post`, so Apple posts the callback. That POST only forwards the code to the same URL as a GET, where the usual OAuth checks run. Apple documents no PKCE for websites, so the PKCE challenge is sent as the OpenID `nonce` and checked in the returned ID token. Apple sends the user's name only on the first authorization; later logins keep the stored name.
 
-Those scopes do not include Apple Music, and the token response does not include a Music User Token. Login with Apple opens MusicKit's window in that same click, then continues through Sign in with Apple. When sign-in returns and the account has no music user token, the account page continues into MusicKit in the window the click already opened. The user confirms library access there, and the music user token is stored encrypted together with the account's storefront. If that window did not stay open, **Authorize** on the account page asks again. The same control is used when Apple later rejects a token. The browser receives a developer token restricted to the `PLS_APP_URL` origin. Apple music user tokens cannot be refreshed by the server. Reading a library requires an active Apple Music subscription.
+Those scopes do not include Apple Music, and the token response does not include a Music User Token. Login with Apple opens MusicKit's window in that same click, then continues through Sign in with Apple. When sign-in returns and the account has no music user token, the account page continues into MusicKit in the window the click already opened. The user confirms library access there, and the music user token is stored encrypted together with the account's storefront. If that window did not stay open, **Authorize** on the account page asks again. The same control is used when Apple later rejects a token. The browser receives a developer token restricted to the `PLS_app_url` origin. Apple music user tokens cannot be refreshed by the server. Reading a library requires an active Apple Music subscription.
 
 Limitations of the Apple Music API:
 
@@ -281,16 +283,16 @@ Limitations of the Apple Music API:
 - Created playlists are private. Only songs are synchronized; music videos in a playlist are ignored.
 - Library playlists report no track count, so the playlist pickers omit it.
 
-Apple does not publish a request cap; `PLS_APPLE_MAX_REQUESTS_PER_MINUTE` paces this app (default 120).
+Apple does not publish a request cap; `PLS_apple_maxRequestsPerMinute` paces this app (default 120).
 
 ### Amazon
 
 **Amazon Music is currently not approving new integrations via the API, so this has NOT been tested with PlaylistSyncer yet!** Users can connect Amazon Music through the [browser extension](#browser-extension) instead.
 
-Supply Login with Amazon values in `PLS_AMAZON_CLIENT_ID` and `PLS_AMAZON_CLIENT_SECRET`, with this exact return URL:
+Supply Login with Amazon values in `PLS_amazon_clientId` and `PLS_amazon_clientSecret`, with this exact return URL:
 
 ```text
-${PLS_APP_URL}/api/auth/amazon/callback
+${PLS_app_url}/api/auth/amazon/callback
 ```
 
 ## Running locally
@@ -304,15 +306,15 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Start the scheduled-jobs process in a second terminal. It listens on `PLS_JOBS_PORT` (`3008` by default) and is not part of the website process:
+Start the scheduled-jobs process in a second terminal. It listens on `PLS_jobs_port` (`3008` by default) and is not part of the website process:
 
 ```bash
 bun run jobs
 ```
 
-Open the origin configured in `PLS_APP_URL` (`http://localhost:3007` by default). The app can render public pages without credentials; authentication and playlist APIs require their respective environment values.
+Open the origin configured in `PLS_app_url` (`http://localhost:3007` by default). The app can render public pages without credentials; authentication and playlist APIs require their respective environment values.
 
-Please note that `nuxt dev` does not run a persistent TypeScript checker and has the DevTools disabled to minimize memory usage. Use `bun run typecheck` or `bun run check`, and the `PLS_DEVTOOLS=true` env variable setting if you want to enable those. Local MongoDB is started with a 256MB WiredTiger cache, also to minimize memory usage.
+Please note that `nuxt dev` does not run a persistent TypeScript checker and has the DevTools disabled to minimize memory usage. Use `bun run typecheck` or `bun run check`, and the `PLS_app_devtools=true` env variable setting if you want to enable those. Local MongoDB is started with a 256MB WiredTiger cache, also to minimize memory usage.
 
 Run checks:
 
@@ -332,9 +334,9 @@ Prerequisites: Bun 1.4+ on the host, and a managed MongoDB (or MongoDB-compatibl
 
 The `Dockerfile` builds one image for both processes. It sets `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=3007` and `NITRO_BUN_IDLE_TIMEOUT=255`. The default command starts the website and the jobs process in one container with `pm2-runtime` and `ecosystem.config.cjs`; PM2 restarts either process if it crashes. To run them in separate containers instead, override the command with `bun run start` (website) or `bun run jobs` (jobs).
 
-On the server, copy `.env.example` to `.env` and fill in production values (`PLS_APP_URL` must be a public `https` origin). Docker reads `.env` literally, so do not put quotes around values.
+On the server, copy `.env.example` to `.env` and fill in production values (`PLS_app_url` must be a public `https` origin). Docker reads `.env` literally, so do not put quotes around values.
 
-When deploying it standalone, make sure to set `PLS_MONGODB_URI` in `.env` to an address that the containers can reach. `localhost` in a container is the container itself, not the host.
+When deploying it standalone, make sure to set `PLS_mongodb_uri` in `.env` to an address that the containers can reach. `localhost` in a container is the container itself, not the host.
 
 ```bash
 docker build -t playlistsyncer .
@@ -348,29 +350,29 @@ Or as two containers, so each process can be restarted independently:
 docker run -d --name playlistsyncer-app --restart unless-stopped \
 	--env-file .env -p 3007:3007 playlistsyncer bun run start
 docker run -d --name playlistsyncer-jobs --restart unless-stopped \
-	--env-file .env -e PLS_JOBS_PORT=3008 -p 127.0.0.1:3008:3008 playlistsyncer bun run jobs
+	--env-file .env -e PLS_jobs_port=3008 -p 127.0.0.1:3008:3008 playlistsyncer bun run jobs
 ```
 
 To deploy updates, pull the changes, build the image again, then remove and run the containers again with the same commands. In a single container, the website and jobs process share CPU and memory limits, and a container health check on port `3007` does not cover the jobs process.
 
 ### Secrets from Infisical
 
-Instead of putting every secret in `.env`, the processes can load them from Infisical when they start. Create a machine identity with Universal Auth and read access to the project environment, then set only `PLS_INFISICAL_CLIENT_ID`, `PLS_INFISICAL_CLIENT_SECRET` and `PLS_INFISICAL_PROJECT_ID` (plus `PLS_INFISICAL_ENVIRONMENT` if it is not `prod`) in `.env`. Store the other variables in Infisical with the same names.
+Instead of putting every secret in `.env`, the processes can load them from Infisical when they start. Create a machine identity with Universal Auth and read access to the project environment, then set only `PLS_infisical_clientId`, `PLS_infisical_clientSecret` and `PLS_infisical_projectId` (plus `PLS_infisical_environment` if it is not `prod`) in `.env`. Store the other variables in Infisical with the same names.
 
-| Variable                      | Description                                                                                     | Default when unset                             |
-| ----------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `PLS_INFISICAL_CLIENT_ID`     | Infisical Universal Auth client ID; when set, startup loads the other variables from Infisical. | Unset; Infisical is not used                   |
-| `PLS_INFISICAL_CLIENT_SECRET` | Infisical Universal Auth client secret.                                                         | Unset; required with `PLS_INFISICAL_CLIENT_ID` |
-| `PLS_INFISICAL_PROJECT_ID`    | Infisical project ID.                                                                           | Unset; required with `PLS_INFISICAL_CLIENT_ID` |
-| `PLS_INFISICAL_ENVIRONMENT`   | Infisical environment slug.                                                                     | `prod`                                         |
-| `PLS_INFISICAL_SECRET_PATH`   | Infisical folder path that holds the secrets.                                                   | `/`                                            |
-| `PLS_INFISICAL_SITE_URL`      | Infisical instance URL, for the EU cloud or a self-hosted instance.                             | `https://app.infisical.com`                    |
+| Variable                     | Description                                                                                     | Default when unset                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `PLS_infisical_clientId`     | Infisical Universal Auth client ID; when set, startup loads the other variables from Infisical. | Unset; Infisical is not used                  |
+| `PLS_infisical_clientSecret` | Infisical Universal Auth client secret.                                                         | Unset; required with `PLS_infisical_clientId` |
+| `PLS_infisical_projectId`    | Infisical project ID.                                                                           | Unset; required with `PLS_infisical_clientId` |
+| `PLS_infisical_environment`  | Infisical environment slug.                                                                     | `prod`                                        |
+| `PLS_infisical_secretPath`   | Infisical folder path that holds the secrets.                                                   | `/`                                           |
+| `PLS_infisical_siteUrl`      | Infisical instance URL, for the EU cloud or a self-hosted instance.                             | `https://app.infisical.com`                   |
 
 The website, jobs worker, and admin use SetMeUp to load Infisical values in `server/preload.ts`. The development and start scripts and PM2 (also used by the default Docker command) pass that preload explicitly. Builds, typechecks, and tests do not contact Infisical. Infisical values override matching environment variables, including values from `.env` or `compose.yaml`; Infisical's connection settings must come from the deployment environment. If Infisical cannot be reached at startup, the process exits and the restart policy tries again. Values are read once at startup and not reloaded while the process runs; restart it to apply changes. Secrets are never written to disk or baked into the image.
 
 ### Docker Compose
 
-The `compose.yaml` builds the image and runs three services: `app` (website on port `3007`), `jobs` (jobs server on `127.0.0.1:3008`) and `mongodb` (MongoDB with a persistent `mongodb-data` volume). It sets `PLS_MONGODB_URI` to the `mongodb` service, so the value in `.env` is not used. The services start in order, after the health check of the earlier service passes: `mongodb`, then `jobs`, then `app`.
+The `compose.yaml` builds the image and runs three services: `app` (website on port `3007`), `jobs` (jobs server on `127.0.0.1:3008`) and `mongodb` (MongoDB with a persistent `mongodb-data` volume). It sets `PLS_mongodb_uri` to the `mongodb` service, so the value in `.env` is not used. The services start in order, after the health check of the earlier service passes: `mongodb`, then `jobs`, then `app`.
 
 ```bash
 docker compose up -d --build
@@ -379,15 +381,15 @@ docker compose logs -f app jobs
 
 Deploy updates after pulling changes with `docker compose up -d --build`. Stop everything with `docker compose down`. The MongoDB data stays in the volume.
 
-To use a managed MongoDB instead, remove the `mongodb` service, the `PLS_MONGODB_URI` overrides and the `mongodb` entries under `depends_on`, then set `PLS_MONGODB_URI` in `.env`. The bundled `mongodb` service publishes port `27017` on all host interfaces without authentication. On a public server, change it to `127.0.0.1:27017:27017` or remove the `ports` entry.
+To use a managed MongoDB instead, remove the `mongodb` service, the `PLS_mongodb_uri` overrides and the `mongodb` entries under `depends_on`, then set `PLS_mongodb_uri` in `.env`. The bundled `mongodb` service publishes port `27017` on all host interfaces without authentication. On a public server, change it to `127.0.0.1:27017:27017` or remove the `ports` entry.
 
-`docker stop` waits 10 seconds before it kills a container, so keep `PLS_SHUTDOWN_TIMEOUT_SECONDS` below that. Put a reverse proxy in front of port `3007` and keep port `3008` off the public internet.
+`docker stop` waits 10 seconds before it kills a container, so keep `PLS_app_shutdownTimeoutSeconds` below that. Put a reverse proxy in front of port `3007` and keep port `3008` off the public internet.
 
 ### With PM2
 
 Make sure [PM2](https://pm2.keymetrics.io/) is installed globally: `npm install -g pm2`. (The Docker image uses its own copy from `node_modules`.)
 
-On the server, copy `.env.example` to `.env`, fill in production values (`PLS_APP_URL` must be a public `https` origin), then build and start both processes:
+On the server, copy `.env.example` to `.env`, fill in production values (`PLS_app_url` must be a public `https` origin), then build and start both processes:
 
 ```bash
 bun install --frozen-lockfile
@@ -396,7 +398,7 @@ pm2 start ecosystem.config.cjs
 pm2 save
 ```
 
-`ecosystem.config.cjs` runs the website from `.output/server/index.mjs` on `PORT` (`3007` by default) and the jobs server from `server/jobs/main.ts` on `PLS_JOBS_PORT` (`3008`). It loads `.env`, sets `NODE_ENV=production`, and applies the same defaults as the Docker image for logging and Bun idle timeouts.
+`ecosystem.config.cjs` runs the website from `.output/server/index.mjs` on `PORT` (`3007` by default) and the jobs server from `server/jobs/main.ts` on `PLS_jobs_port` (`3008`). It loads `.env`, sets `NODE_ENV=production`, and applies the same defaults as the Docker image for logging and Bun idle timeouts.
 
 Deploy updates after pulling changes:
 
@@ -423,7 +425,7 @@ Scheduled work runs inside the jobs process (`bun run jobs`), not in the website
 
 `schedule` is a 5-field cron expression (`minute hour day month weekday`) evaluated in UTC, or one of `@hourly`, `@daily`, `@weekly`, and `@monthly`. When both day-of-month and weekday are restricted, the job runs if either matches. A job that is still running when its next tick arrives is skipped until it finishes. The committed file runs `sync-due` at the top of every hour, `weekly-sync-summary` at 15 minutes past every hour, and `sync-cleanup` every Sunday and Wednesday at 05:00 UTC.
 
-`PLS_TASKSYNC_INTERVAL` sets how long after a successful sync that task becomes due again. The cron expression only decides how often the jobs process looks for due work. Hourly is enough for the default 720-minute interval. Weekly summaries can run hourly too: each opted-in account is due only every seven days, and a call with no changes does not send mail.
+`PLS_sync_intervalMinutes` sets how long after a successful sync that task becomes due again. The cron expression only decides how often the jobs process looks for due work. Hourly is enough for the default 720-minute interval. Weekly summaries can run hourly too: each opted-in account is due only every seven days, and a call with no changes does not send mail.
 
 If `jobs.json` is missing, the process still serves the HTTP endpoints and does not run jobs on its own. An invalid file stops startup.
 
@@ -441,15 +443,15 @@ If `jobs.json` is missing, the process still serves the HTTP endpoints and does 
 
 ```bash
 curl -X POST "http://127.0.0.1:3008/api/jobs/sync-due" \
-	-H "Authorization: Bearer $PLS_SCHEDULER_SECRET"
+	-H "Authorization: Bearer $PLS_security_schedulerSecret"
 ```
 
 ```bash
 curl -X POST "http://127.0.0.1:3008/api/jobs/weekly-sync-summary" \
-	-H "Authorization: Bearer $PLS_SCHEDULER_SECRET"
+	-H "Authorization: Bearer $PLS_security_schedulerSecret"
 ```
 
-A single task can be run with `POST /api/jobs/sync-task/:id` and the same bearer token. MongoDB leases prevent concurrent runs of the same task. Keep `PLS_JOBS_PORT` (`3008` by default) off the public internet.
+A single task can be run with `POST /api/jobs/sync-task/:id` and the same bearer token. MongoDB leases prevent concurrent runs of the same task. Keep `PLS_jobs_port` (`3008` by default) off the public internet.
 
 ## Runtime endpoints
 
@@ -458,7 +460,7 @@ Website process:
 - `GET /api/health`: HTTP 200 with `status: "ok"` only when MongoDB accepts a connection check; HTTP 503 with `status: "unhealthy"` otherwise
 - `POST /api/extension/token`, `POST /api/extension/poll`, `POST /api/extension/results`, `GET /api/extension/me`, `POST /api/extension/disconnect`: browser extension endpoints, authenticated with the extension's bearer token
 
-Jobs process (`PLS_JOBS_PORT`):
+Jobs process (`PLS_jobs_port`):
 
 - `GET /api/health`: same MongoDB connection check as the website process
 - `POST /api/jobs/sync-due`: authenticated scheduled batch
@@ -468,11 +470,11 @@ Jobs process (`PLS_JOBS_PORT`):
 
 ## Deployment notes
 
-The website listens on `0.0.0.0:$PORT` and the jobs process on `0.0.0.0:$PLS_JOBS_PORT`. Keep secrets in `.env` on the host (or inject them through your provisioning layer); do not commit them. MongoDB (or whatever MongoDB-compatible database) should be a replica set for production resilience, configured with TLS, authentication, backups, and network access restricted to the service.
+The website listens on `0.0.0.0:$PORT` and the jobs process on `0.0.0.0:$PLS_jobs_port`. Keep secrets in `.env` on the host (or inject them through your provisioning layer); do not commit them. MongoDB (or whatever MongoDB-compatible database) should be a replica set for production resilience, configured with TLS, authentication, backups, and network access restricted to the service.
 
-With `NODE_ENV=production`, both processes refuse to start (exit code 1) when `PLS_MONGODB_URI` or `PLS_TOKEN_ENCRYPTION_KEY` is missing, or when `PLS_APP_URL` is not a public `https` origin. The website also requires `PLS_SESSION_SECRET`, and the jobs process requires `PLS_SCHEDULER_SECRET`. SMTP settings do not block startup; email delivery depends on a configured sender and credentials.
+With `NODE_ENV=production`, both processes refuse to start (exit code 1) when `PLS_mongodb_uri` or `PLS_security_tokenEncryptionKey` is missing, or when `PLS_app_url` is not a public `https` origin. The website also requires `PLS_security_sessionSecret`, and the jobs process requires `PLS_security_schedulerSecret`. SMTP settings do not block startup; email delivery depends on a configured sender and credentials.
 
-On `SIGTERM` or `SIGINT`, the website answers new requests with 503. The jobs server stops accepting new connections and stops scheduling new jobs from `jobs.json`. A client opening a new connection does not receive that 503. A request that reaches the jobs app on an already open connection does. The jobs process stops starting due tasks. Each process waits up to `PLS_SHUTDOWN_TIMEOUT_SECONDS` for the sync runs it started, and the jobs process also waits for scheduled jobs and accepted non-sync requests, such as a weekly summary, before closing MongoDB. Tracked runs still going at the deadline are marked failed. A sync start that has not recorded its run ID by the deadline can remain running.
+On `SIGTERM` or `SIGINT`, the website answers new requests with 503. The jobs server stops accepting new connections and stops scheduling new jobs from `jobs.json`. A client opening a new connection does not receive that 503. A request that reaches the jobs app on an already open connection does. The jobs process stops starting due tasks. Each process waits up to `PLS_app_shutdownTimeoutSeconds` for the sync runs it started, and the jobs process also waits for scheduled jobs and accepted non-sync requests, such as a weekly summary, before closing MongoDB. Tracked runs still going at the deadline are marked failed. A sync start that has not recorded its run ID by the deadline can remain running.
 
 ### Updating an existing installation
 
@@ -482,4 +484,4 @@ Back up the database and stop the website, admin, and jobs processes before runn
 
 For rollback, keep all processes stopped, restore the pre-migration database backup (including its migration records), and return to the matching application version. Do not re-enable external charging automatically. Fresh development databases do not require this cleanup.
 
-If using PM2 in production: PM2's `kill_timeout` in `ecosystem.config.cjs` is 10 seconds; keep `PLS_SHUTDOWN_TIMEOUT_SECONDS` below that.
+If using PM2 in production: PM2's `kill_timeout` in `ecosystem.config.cjs` is 10 seconds; keep `PLS_app_shutdownTimeoutSeconds` below that.

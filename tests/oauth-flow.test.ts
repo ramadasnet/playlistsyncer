@@ -19,7 +19,7 @@ const {getServerConfig} = await import("../server/utils/config")
 const {closeDatabase} = await import("../server/utils/database")
 const {fetchRetryDefaults} = await import("../server/utils/fetch-retry")
 
-const mongoUri = process.env.PLS_MONGODB_URI
+const mongoUri = process.env.PLS_mongodb_uri
 const config = getServerConfig()
 const originalConfig = {...config}
 const originalFetch = globalThis.fetch

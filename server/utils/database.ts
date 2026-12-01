@@ -17,7 +17,7 @@ export async function getDatabase(): Promise<Db> {
     const uri = requireConfig("mongodbUri")
     const uriDatabase = firestoreUriDatabase(uri)
     if (uriDatabase && uriDatabase !== config.mongodbDatabase) {
-        logger.warn("Database.connect", `PLS_MONGODB_DATABASE is ${config.mongodbDatabase}`, `Firestore URI database is ${uriDatabase}`)
+        logger.warn("Database.connect", `mongodb.database is ${config.mongodbDatabase}`, `Firestore URI database is ${uriDatabase}`)
     }
     logger.info("Database.connect", `Database ${config.mongodbDatabase}`)
     client = new MongoClient(uri, {

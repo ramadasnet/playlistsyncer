@@ -18,12 +18,6 @@ export function parseBooleanEnvFlag(value: unknown): boolean | undefined {
     return undefined
 }
 
-// Resolve PLS_SAFE_MODE for the public runtime configuration.
-export function resolvePublicSafeMode(environment: Record<string, string | undefined>, baked = false): boolean {
-    const parsed = parseBooleanEnvFlag(environment.PLS_SAFE_MODE)
-    return parsed ?? baked
-}
-
 // Treat public runtime values as enabled only for explicit true flags.
 export function isPublicSafeMode(value: unknown): boolean {
     return parseBooleanEnvFlag(value) === true

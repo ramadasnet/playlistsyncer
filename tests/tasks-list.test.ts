@@ -10,7 +10,7 @@ const globals = globalThis as Record<string, unknown>
 globals.createError ??= createError
 globals.defineEventHandler ??= (handler: unknown) => handler
 
-const mongoUri = process.env.PLS_MONGODB_URI
+const mongoUri = process.env.PLS_mongodb_uri
 
 describe.skipIf(!mongoUri)("task list against MongoDB", () => {
     const now = new Date("2001-01-01T00:00:00.000Z")

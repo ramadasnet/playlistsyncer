@@ -128,7 +128,7 @@ describe("database maintenance", () => {
     test("stays pending while Spotify accounts need an app and none is configured", async () => {
         const store = fixture()
         Object.assign(getServerConfig(), {spotifyCredentials: []})
-        await expect(runMigrations(store.database as never)).rejects.toThrow("PLS_SPOTIFY_CREDENTIALS")
+        await expect(runMigrations(store.database as never)).rejects.toThrow("spotify.credentials")
         expect(store.completed.documents.map((entry) => entry._id)).not.toContain("backfill-spotify-client-id")
 
         Object.assign(getServerConfig(), {spotifyCredentials: [{clientId: "primary-client", clientSecret: "primary-secret"}]})

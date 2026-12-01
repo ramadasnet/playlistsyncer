@@ -10,7 +10,7 @@ import {closeDatabase} from "../server/utils/database"
 const globals = globalThis as Record<string, unknown>
 globals.createError ??= createError
 
-const mongoUri = process.env.PLS_MONGODB_URI
+const mongoUri = process.env.PLS_mongodb_uri
 const dayMs = 24 * 60 * 60 * 1000
 // A clock in the past keeps every cutoff before any real document in a shared database.
 const now = new Date("2001-01-01T05:00:00.000Z")

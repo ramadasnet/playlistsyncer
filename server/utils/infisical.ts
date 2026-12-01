@@ -1,4 +1,5 @@
 import setmeup from "setmeup"
+import {readSetting} from "./settings"
 
 type Env = Record<string, string | undefined>
 type SecretValues = Record<string, string>
@@ -8,16 +9,17 @@ const preloadStateKey = Symbol.for("playlistsyncer.infisical.preload")
 const state = globalThis as typeof globalThis & {[preloadStateKey]?: {fallback: Env; connection: Connection}}
 
 function infisicalConnection(env: Env): Connection | undefined {
-    const {PLS_INFISICAL_CLIENT_ID: clientId, PLS_INFISICAL_CLIENT_SECRET: clientSecret, PLS_INFISICAL_PROJECT_ID: projectId} = env
+    const setting = (key: string) => String(readSetting(`infisical.${key}`, env) ?? "")
+    const [clientId, clientSecret, projectId] = [setting("clientId"), setting("clientSecret"), setting("projectId")]
     if (!clientId) return undefined
-    if (!clientSecret || !projectId) throw new Error("PLS_INFISICAL_CLIENT_SECRET and PLS_INFISICAL_PROJECT_ID are required when PLS_INFISICAL_CLIENT_ID is set")
+    if (!clientSecret || !projectId) throw new Error("infisical.clientSecret and infisical.projectId are required when infisical.clientId is set")
     return {
         clientId,
         clientSecret,
         projectId,
-        environment: env.PLS_INFISICAL_ENVIRONMENT || "prod",
-        secretPath: env.PLS_INFISICAL_SECRET_PATH || "/",
-        siteUrl: env.PLS_INFISICAL_SITE_URL || "https://app.infisical.com",
+        environment: setting("environment"),
+        secretPath: setting("secretPath"),
+        siteUrl: setting("siteUrl"),
         expandSecretReferences: false
     }
 }
@@ -66,7 +68,7 @@ export async function saveInfisicalSecrets(values: SecretValues, connection: Con
     }
 }
 
-const bootstrapKeys = new Set(["PLS_INFISICAL_CLIENT_ID", "PLS_INFISICAL_CLIENT_SECRET", "PLS_INFISICAL_PROJECT_ID", "PLS_INFISICAL_ENVIRONMENT", "PLS_INFISICAL_SECRET_PATH", "PLS_INFISICAL_SITE_URL"])
+const bootstrapKeys = new Set(["PLS_infisical_clientId", "PLS_infisical_clientSecret", "PLS_infisical_projectId", "PLS_infisical_environment", "PLS_infisical_secretPath", "PLS_infisical_siteUrl"])
 
 export async function preloadInfisicalSecrets(env: Env = process.env) {
     const connection = infisicalConnection(env)
@@ -77,6 +79,6 @@ export async function preloadInfisicalSecrets(env: Env = process.env) {
         fallback[name] = env[name]
         env[name] = value
     }
-    delete env.PLS_INFISICAL_CLIENT_SECRET
+    delete env.PLS_infisical_clientSecret
     if (env === process.env) state[preloadStateKey] = {connection, fallback}
 }

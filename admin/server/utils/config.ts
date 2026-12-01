@@ -1,6 +1,7 @@
 import {z} from "zod"
+import {readSetting} from "../../../server/utils/settings"
 
-/** Validate the independent admin application's environment settings. */
+/** Validate the independent admin application's settings (settings.json and PLS_admin_* overrides). */
 export function parseAdminConfig(env: Record<string, string | undefined>) {
     const production = env.NODE_ENV === "production"
     return z
@@ -18,15 +19,21 @@ export function parseAdminConfig(env: Record<string, string | undefined>) {
             sessionHours: z.coerce.number().int().min(1).max(24).default(8)
         })
         .parse({
-            url: env.PLS_ADMIN_URL || (production ? "https://admin.playlistsyncer.com" : "http://localhost:3009"),
-            googleClientId: env.PLS_ADMIN_GOOGLE_CLIENT_ID,
-            googleClientSecret: env.PLS_ADMIN_GOOGLE_CLIENT_SECRET,
-            allowedEmails: (env.PLS_ADMIN_ALLOWED_EMAILS || "")
-                .split(",")
-                .map((value) => value.trim())
-                .filter(Boolean),
-            sessionHours: env.PLS_ADMIN_SESSION_HOURS || undefined
+            url: readSetting("admin.url", env),
+            googleClientId: readSetting("admin.google.clientId", env),
+            googleClientSecret: readSetting("admin.google.clientSecret", env),
+            allowedEmails: allowedEmails(readSetting("admin.allowedEmails", env)),
+            sessionHours: readSetting("admin.sessionHours", env)
         })
+}
+
+// Comma-separated in PLS_admin_allowedEmails, an array in the settings files.
+function allowedEmails(value: unknown): unknown {
+    if (typeof value !== "string") return value
+    return value
+        .split(",")
+        .map((email) => email.trim())
+        .filter(Boolean)
 }
 
 /** Resolve settings on the server only; no credentials enter runtimeConfig.public. */

@@ -94,19 +94,19 @@ describe("Apple tokens", () => {
     })
 
     test("continues Apple login into MusicKit and normalizes the return path", async () => {
-        const names = ["PLS_SESSION_SECRET", "PLS_TOKEN_ENCRYPTION_KEY", "PLS_APPLE_TEAM_ID", "PLS_APPLE_CLIENT_ID", "PLS_APPLE_SIGNIN_KEY_ID", "PLS_APPLE_SIGNIN_PRIVATE_KEY"] as const
+        const names = ["PLS_security_sessionSecret", "PLS_security_tokenEncryptionKey", "PLS_apple_teamId", "PLS_apple_clientId", "PLS_apple_signinKeyId", "PLS_apple_signinPrivateKey"] as const
         const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]))
         const globals = globalThis as Record<string, unknown>
         const savedGlobals = {getCookie: globals.getCookie, deleteCookie: globals.deleteCookie, setCookie: globals.setCookie}
         const originalFetch = globalThis.fetch
         Object.assign(globals, {getCookie: h3.getCookie, deleteCookie: h3.deleteCookie, setCookie: h3.setCookie})
         for (const [name, value] of [
-            ["PLS_SESSION_SECRET", "apple-login-session"],
-            ["PLS_TOKEN_ENCRYPTION_KEY", "apple-login-encryption"],
-            ["PLS_APPLE_TEAM_ID", "TEAMID1234"],
-            ["PLS_APPLE_CLIENT_ID", "com.example.web"],
-            ["PLS_APPLE_SIGNIN_KEY_ID", "SIGNINKEY1"],
-            ["PLS_APPLE_SIGNIN_PRIVATE_KEY", privateKeyPem]
+            ["PLS_security_sessionSecret", "apple-login-session"],
+            ["PLS_security_tokenEncryptionKey", "apple-login-encryption"],
+            ["PLS_apple_teamId", "TEAMID1234"],
+            ["PLS_apple_clientId", "com.example.web"],
+            ["PLS_apple_signinKeyId", "SIGNINKEY1"],
+            ["PLS_apple_signinPrivateKey", privateKeyPem]
         ] as const) {
             process.env[name] = value
         }

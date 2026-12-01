@@ -1,0 +1,12 @@
+{
+    // Local development overrides.
+    "admin": {
+        "url": "http://localhost:3009"
+    },
+    "app": {
+        "url": "http://localhost:3007"
+    },
+    "mongodb": {
+        "uri": "mongodb://localhost:27017/playlistsync"
+    }
+}

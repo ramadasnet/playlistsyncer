@@ -1,0 +1,118 @@
+{
+    // Production defaults. Development overrides live in settings.development.json. Secrets stay empty here:
+    // set them in Infisical or as environment variables named PLS_ plus the setting path, for example
+    // PLS_smtp_password or PLS_security_sessionSecret.
+    "admin": {
+        // Google accounts allowed to sign in to the admin site (comma-separated in PLS_admin_allowedEmails).
+        "allowedEmails": [],
+        "google": {
+            "clientId": "",
+            "clientSecret": ""
+        },
+        "sessionHours": 8,
+        "url": "https://admin.playlistsyncer.com"
+    },
+    "amazon": {
+        "clientId": "",
+        "clientSecret": "",
+        "maxRequestsPerMinute": 60,
+        "musicApiBaseUrl": ""
+    },
+    "app": {
+        "chatlabHelpUrl": "https://api.chatlab.com/aichat/iframe?apiKey=e93d5608-6b9b-4d82-a414-927575080a94&iFrameMode=true&aichatbotProviderId=f9e9c5e4-6d1a-4b8c-8d3f-3f9e9c5e46d1",
+        // Enable Nuxt DevTools (expensive instrumentation, development only).
+        "devtools": false,
+        // Exact redirect URIs of the published browser extensions.
+        "extensionRedirectUris": [],
+        "name": "PlaylistSyncer",
+        // Block all writes to music providers and log the changes that would be made.
+        "safeMode": false,
+        // Seconds a stopping process waits for in-flight sync runs; keep it below PM2's 10 s kill grace.
+        "shutdownTimeoutSeconds": 8,
+        "supportEmail": "info@playlistsyncer.com",
+        // Exact public origin, without a path.
+        "url": "https://playlistsyncer.com",
+        // Webhook URLs that receive the user's details when a user registers, logs in, or deletes their account.
+        "userWebhookUrls": []
+    },
+    "apple": {
+        "clientId": "",
+        "maxRequestsPerMinute": 120,
+        "signinKeyId": "",
+        // The .p8 file contents; newlines may be written as \n.
+        "signinPrivateKey": "",
+        "teamId": ""
+    },
+    "cloudflare": {
+        // Used as the SMTP password while smtp.host and smtp.user are the Cloudflare defaults. Falls back to CLOUDFLARE_API_TOKEN.
+        "apiToken": ""
+    },
+    "google": {
+        "clientId": "",
+        "clientSecret": ""
+    },
+    "infisical": {
+        // Universal Auth machine identity. Leave clientId empty to skip Infisical; the secrets it holds use the
+        // same names as the environment overrides (PLS_smtp_password) and are only loaded on startup.
+        "clientId": "",
+        "clientSecret": "",
+        "environment": "prod",
+        "projectId": "",
+        "secretPath": "/",
+        "siteUrl": "https://app.infisical.com"
+    },
+    "jobs": {
+        // Scheduled jobs process port. Do not publish it publicly.
+        "port": 3008
+    },
+    "logging": {
+        // Write JSON severity logs in production instead of plain text.
+        "json": false
+    },
+    "mongodb": {
+        "database": "playlistsyncer",
+        // Firestore with MongoDB compatibility needs loadBalanced=true&tls=true&retryWrites=false in the URI.
+        "uri": ""
+    },
+    "security": {
+        "schedulerSecret": "",
+        "sessionSecret": "",
+        "tokenEncryptionKey": ""
+    },
+    "smtp": {
+        "from": "",
+        "host": "smtp.mx.cloudflare.net",
+        "password": "",
+        // 465 uses implicit TLS; other ports require STARTTLS.
+        "port": 465,
+        "user": "api_token"
+    },
+    "soundcloud": {
+        "clientId": "",
+        "clientSecret": "",
+        "maxRequestsPerMinute": 60
+    },
+    "spotify": {
+        // Comma-separated clientId:clientSecret pairs, in app selection order.
+        "credentials": "",
+        "maxRequestsPerMinute": 120,
+        // Registered users per Spotify app before new registrations move to the next pair.
+        "maxUsersPerApp": 5
+    },
+    "sync": {
+        // Minutes after a successful sync until the next automatic run is due.
+        "intervalMinutes": 720
+    },
+    "tidal": {
+        "clientId": "",
+        "clientSecret": "",
+        "maxRequestsPerMinute": 60
+    },
+    "users": {
+        // Requests per minute one user can make to routes that call music providers (0 disables the limit).
+        "providerRequestsPerMinute": 40
+    },
+    "youtube": {
+        "maxRequestsPerMinute": 300
+    }
+}
