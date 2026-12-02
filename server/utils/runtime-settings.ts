@@ -1,7 +1,8 @@
 import {createHmac} from "node:crypto"
 import {z} from "zod"
-import {applyServerConfig, getEnvironmentConfig, isPublicAppOrigin, parseServerConfig, serverConfigKeys} from "./config"
-import {infisicalFallback, readInfisicalSecrets, runtimeInfisicalConnection, saveInfisicalSecrets} from "./infisical"
+import {cloudflareSmtpHost, cloudflareSmtpUser, getEnvironmentConfig, isPublicAppOrigin, parseServerConfig, serverConfigPaths} from "./config"
+import {readInfisicalSecrets, runtimeInfisicalConnection, saveInfisicalSecrets} from "./infisical"
+import {getSettingPath, type SettingsTree} from "./settings"
 
 export const settingGroups = [
     {label: "Spotify", fields: {spotifyCredentials: {label: "App credentials", secret: true, hint: "Comma-separated client ID:secret pairs"}, spotifyMaxUsersPerApp: {label: "Maximum users per app"}}},
@@ -20,7 +21,14 @@ export const settingGroups = [
     },
     {
         label: "SMTP",
-        fields: {smtpHost: {label: "Host"}, smtpPort: {label: "Port"}, smtpUser: {label: "Username"}, smtpPassword: {label: "Password", secret: true}, smtpFrom: {label: "From address"}}
+        fields: {
+            smtpHost: {label: "Host"},
+            smtpPort: {label: "Port"},
+            smtpUser: {label: "Username"},
+            smtpPassword: {label: "Password", secret: true},
+            smtpFrom: {label: "From address"},
+            cloudflareApiToken: {label: "Cloudflare API token", secret: true, hint: "Password for the default Cloudflare SMTP host and user when Password is not set"}
+        }
     },
     {
         label: "Application",
@@ -61,6 +69,19 @@ export const settingsUpdateSchema = z.strictObject({
 type Settings = z.infer<typeof settingsSchema>
 type SettingsUpdate = z.infer<typeof settingsUpdateSchema>
 
+// Nest changed fields under their setting paths, which SetMeUp saves as smtp_password and so on.
+function settingsTree(entries: [SettingKey, string][]): SettingsTree {
+    const tree: SettingsTree = {}
+    for (const [name, value] of entries) {
+        const keys = serverConfigPaths[name].split(".")
+        const leaf = keys.pop()!
+        let node = tree
+        for (const key of keys) node = (node[key] ??= {}) as SettingsTree
+        node[leaf] = value
+    }
+    return tree
+}
+
 export class InvalidRuntimeSettings extends Error {
     constructor(readonly fields: string[]) {
         super("Invalid application settings")
@@ -70,12 +91,17 @@ export class InvalidRuntimeSettings extends Error {
 export class StaleRuntimeSettings extends Error {}
 
 function runtimeDefaults() {
-    const fallback = Object.fromEntries(settingKeys.map((name) => [serverConfigKeys[name], infisicalFallback(serverConfigKeys[name])]))
-    return getEnvironmentConfig({...process.env, ...fallback})
+    return getEnvironmentConfig(process.env, false)
 }
 
-export function mergeRuntimeSettings(values: Settings, environment = runtimeDefaults()) {
-    const merged = {...environment, ...values}
+function fileDefaults() {
+    return getEnvironmentConfig({NODE_ENV: process.env.NODE_ENV}, false)
+}
+
+// Environment variables take precedence over Infisical, so stored values apply only to fields the environment leaves at the settings file default.
+export function mergeRuntimeSettings(values: Settings, environment = runtimeDefaults(), files = fileDefaults()) {
+    const fromEnvironment = Object.fromEntries(Object.entries(environment).filter(([field, value]) => String(value) !== String(files[field as keyof typeof files])))
+    const merged = {...files, ...values, ...fromEnvironment}
     try {
         const config = parseServerConfig(merged)
         if (process.env.NODE_ENV === "production" && !isPublicAppOrigin(config.appUrl)) throw new InvalidRuntimeSettings(["appUrl"])
@@ -107,8 +133,8 @@ export async function readRuntimeSettings(connection = runtimeInfisicalConnectio
     if (!connection) return {revision: null, values}
     const secrets = await readInfisicalSecrets(connection)
     for (const name of settingKeys) {
-        const value = secrets[serverConfigKeys[name]]
-        if (value !== undefined) values[name] = value
+        const value = getSettingPath(secrets, serverConfigPaths[name])
+        if (typeof value === "string") values[name] = value
     }
     const revision = Object.keys(values).length ? createHmac("sha256", connection.clientSecret).update(JSON.stringify(values)).digest("hex") : null
     return {revision, values}
@@ -131,11 +157,15 @@ export function updateRuntimeSettings({revision, changes}: SettingsUpdate) {
         if ((next.smtpHost !== previous.smtpHost || next.smtpPort !== previous.smtpPort) && next.smtpUser && next.smtpPassword && next.smtpPassword === previous.smtpPassword) {
             throw new InvalidRuntimeSettings(["smtpPassword"])
         }
-        await saveInfisicalSecrets(Object.fromEntries(entries.map(([name, value]) => [serverConfigKeys[name], value])), connection)
+        // CLOUDFLARE_API_TOKEN authenticates only the default Cloudflare profile, so leaving it for another relay without a password would silently send mail unauthenticated.
+        const usesCloudflareToken = (config: typeof next) => config.smtpHost === cloudflareSmtpHost && config.smtpUser === cloudflareSmtpUser && !config.smtpPassword && Boolean(config.cloudflareApiToken)
+        if (usesCloudflareToken(previous) && !usesCloudflareToken(next) && next.smtpUser && !next.smtpPassword) {
+            throw new InvalidRuntimeSettings(["smtpPassword"])
+        }
+        await saveInfisicalSecrets(settingsTree(entries), connection)
 
         const saved = await readRuntimeSettings(connection)
         if (entries.some(([name, value]) => saved.values[name] !== value)) throw new Error("Saved settings are not yet visible in Infisical")
-        applyServerConfig(mergeRuntimeSettings(saved.values))
         return saved
     })
     pendingUpdate = update.then(

@@ -4,8 +4,7 @@ import {adminConfig} from "../utils/config"
 
 export default defineNitroPlugin(async () => {
     const config = adminConfig()
-    if (process.env.NODE_ENV === "production" && (!config.googleClientId || !config.googleClientSecret || !config.allowedEmails.length))
-        throw new Error("Configure PLS_ADMIN_GOOGLE_CLIENT_ID, PLS_ADMIN_GOOGLE_CLIENT_SECRET and PLS_ADMIN_ALLOWED_EMAILS")
+    if (process.env.NODE_ENV === "production" && (!config.googleClientId || !config.googleClientSecret || !config.allowedEmails.length)) throw new Error("Configure admin.google.clientId, admin.google.clientSecret and admin.allowedEmails")
     const database = await getDatabase()
     await database.collection("adminSessions").createIndex({tokenHash: 1}, {unique: true})
     await database.collection("adminLogins").createIndex({stateHash: 1}, {unique: true})

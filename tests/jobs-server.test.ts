@@ -4,7 +4,7 @@ import {setTimeout as sleep} from "node:timers/promises"
 import {createError, toNodeListener} from "h3"
 import {afterAll, afterEach, describe, expect, spyOn, test} from "bun:test"
 
-process.env.PLS_SCHEDULER_SECRET = "scheduler-test-secret"
+process.env.PLS_security_schedulerSecret = "scheduler-test-secret"
 
 const globals = globalThis as typeof globalThis & {createError: typeof createError}
 globals.createError = createError
@@ -43,8 +43,8 @@ describe("jobs server", () => {
         expect(resolveJobsPort(undefined)).toBe(3008)
         expect(resolveJobsPort("")).toBe(3008)
         expect(resolveJobsPort("3010")).toBe(3010)
-        expect(() => resolveJobsPort("0")).toThrow("PLS_JOBS_PORT")
-        expect(() => resolveJobsPort("nope")).toThrow("PLS_JOBS_PORT")
+        expect(() => resolveJobsPort("0")).toThrow("jobs.port")
+        expect(() => resolveJobsPort("nope")).toThrow("jobs.port")
     })
 
     test("rejects scheduled calls that do not carry the scheduler secret", async () => {

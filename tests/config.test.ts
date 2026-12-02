@@ -1,6 +1,6 @@
 import {describe, expect, test} from "bun:test"
-import {isPublicSafeMode, parseBooleanEnvFlag, resolvePublicSafeMode} from "../shared/env-flag"
-import {checkStartupConfig, parseServerConfig, resolveAppUrl} from "../server/utils/config"
+import {isPublicSafeMode, parseBooleanEnvFlag} from "../shared/env-flag"
+import {checkStartupConfig, getEnvironmentConfig, parseServerConfig} from "../server/utils/config"
 
 const productionValues = {
     appUrl: "https://playlistsyncer.com",
@@ -59,38 +59,29 @@ describe("server configuration", () => {
     })
 
     test("uses the configured application origin", () => {
-        expect(resolveAppUrl({PLS_APP_URL: "https://dev.playlistsyncer.com"})).toBe("https://dev.playlistsyncer.com")
+        expect(getEnvironmentConfig({PLS_app_url: "https://dev.playlistsyncer.com"}).appUrl).toBe("https://dev.playlistsyncer.com")
         expect(parseServerConfig({appUrl: "https://dev.playlistsyncer.com/"}).appUrl).toBe("https://dev.playlistsyncer.com")
         expect(() => parseServerConfig({appUrl: "https://dev.playlistsyncer.com/base"})).toThrow()
     })
 
-    test("defaults the application URL by environment and preserves explicit overrides", () => {
-        expect(resolveAppUrl({})).toBe("http://localhost:3007/")
-        expect(resolveAppUrl({NODE_ENV: "development"})).toBe("http://localhost:3007/")
-        expect(resolveAppUrl({NODE_ENV: "production"})).toBe("https://playlistsyncer.com/")
-        expect(resolveAppUrl({NODE_ENV: "production", PLS_APP_URL: ""})).toBe("https://playlistsyncer.com/")
-        expect(resolveAppUrl({NODE_ENV: "production", PLS_APP_URL: "https://custom.example.com/"})).toBe("https://custom.example.com/")
-
-        const nodeEnv = process.env.NODE_ENV
-        try {
-            process.env.NODE_ENV = "development"
-            expect(parseServerConfig({}).appUrl).toBe("http://localhost:3007")
-            process.env.NODE_ENV = "production"
-            expect(parseServerConfig({}).appUrl).toBe("https://playlistsyncer.com")
-            expect(parseServerConfig({appUrl: "https://custom.example.com/"}).appUrl).toBe("https://custom.example.com")
-        } finally {
-            if (nodeEnv === undefined) delete process.env.NODE_ENV
-            else process.env.NODE_ENV = nodeEnv
-        }
+    test("reads defaults from settings.json and settings.<NODE_ENV>.json, with PLS_ overrides", () => {
+        expect(getEnvironmentConfig({}).appUrl).toBe("http://localhost:3007")
+        expect(getEnvironmentConfig({NODE_ENV: "development"}).mongodbUri).toBe("mongodb://localhost:27017/playlistsync")
+        expect(getEnvironmentConfig({NODE_ENV: "production"}).appUrl).toBe("https://playlistsyncer.com")
+        expect(getEnvironmentConfig({NODE_ENV: "production"}).mongodbUri).toBe("")
+        expect(getEnvironmentConfig({NODE_ENV: "production", PLS_app_url: ""}).appUrl).toBe("https://playlistsyncer.com")
+        expect(getEnvironmentConfig({NODE_ENV: "production", PLS_app_url: "https://custom.example.com"}).appUrl).toBe("https://custom.example.com")
+        expect(getEnvironmentConfig({NODE_ENV: "production", PLS_smtp_port: "587"}).smtpPort).toBe("587")
+        expect(parseServerConfig({}).smtpPort).toBe(465)
     })
 
     test("refuses a production start without secrets or a public app URL", () => {
         const website = checkStartupConfig(parseServerConfig({appUrl: "http://localhost:3007"}), "website", true)
         const jobs = checkStartupConfig(parseServerConfig({appUrl: "http://localhost:3007"}), "jobs", true)
 
-        expect(website.errors).toEqual(["PLS_MONGODB_URI is required", "PLS_TOKEN_ENCRYPTION_KEY is required", "PLS_SESSION_SECRET is required", "PLS_APP_URL must be the public https origin, not http://localhost:3007"])
-        expect(jobs.errors).toContain("PLS_SCHEDULER_SECRET is required")
-        expect(jobs.errors).not.toContain("PLS_SESSION_SECRET is required")
+        expect(website.errors).toEqual(["PLS_mongodb_uri is required", "PLS_security_tokenEncryptionKey is required", "PLS_security_sessionSecret is required", "PLS_app_url must be the public https origin, not http://localhost:3007"])
+        expect(jobs.errors).toContain("PLS_security_schedulerSecret is required")
+        expect(jobs.errors).not.toContain("PLS_security_sessionSecret is required")
         expect(checkStartupConfig(parseServerConfig({...productionValues, appUrl: "http://playlistsyncer.com"}), "website", true).errors).toHaveLength(1)
         expect(checkStartupConfig(parseServerConfig({...productionValues, appUrl: "https://127.0.0.1:3007"}), "website", true).errors).toHaveLength(1)
     })
@@ -118,7 +109,7 @@ describe("server configuration", () => {
         ]
 
         for (const appUrl of nonPublic) {
-            expect(errorsFor(appUrl)).toEqual([expect.stringContaining("PLS_APP_URL must be the public https origin")])
+            expect(errorsFor(appUrl)).toEqual([expect.stringContaining("PLS_app_url must be the public https origin")])
         }
         for (const appUrl of ["https://playlistsyncer.com", "https://playlistsyncer.com.", "https://8.8.8.8", "https://172.32.0.1", "https://[2001:4860::8888]"]) {
             expect(errorsFor(appUrl)).toEqual([])
@@ -142,7 +133,7 @@ describe("server configuration", () => {
         expect(() => parseServerConfig({shutdownTimeoutSeconds: "0"})).toThrow()
     })
 
-    test("parses PLS_SAFE_MODE as a boolean flag", () => {
+    test("parses PLS_app_safeMode as a boolean flag", () => {
         expect(parseServerConfig({}).safeMode).toBe(false)
         expect(parseServerConfig({safeMode: ""}).safeMode).toBe(false)
         expect(parseServerConfig({safeMode: "false"}).safeMode).toBe(false)
@@ -178,10 +169,7 @@ describe("server configuration", () => {
         expect(() => parseServerConfig({userWebhookUrls: "not-a-url"})).toThrow()
     })
 
-    test("resolves PLS_SAFE_MODE for the public header flag", () => {
-        expect(resolvePublicSafeMode({})).toBe(false)
-        expect(resolvePublicSafeMode({PLS_SAFE_MODE: "true"})).toBe(true)
-        expect(resolvePublicSafeMode({PLS_SAFE_MODE: "false"}, true)).toBe(false)
+    test("resolves PLS_app_safeMode for the public header flag", () => {
         expect(isPublicSafeMode(true)).toBe(true)
         expect(isPublicSafeMode("true")).toBe(true)
         expect(isPublicSafeMode("false")).toBe(false)

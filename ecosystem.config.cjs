@@ -33,7 +33,7 @@ const apps = [
         env: {
             NODE_ENV: "production",
             HOST: "0.0.0.0",
-            PLS_JOBS_PORT: "3008"
+            PLS_jobs_port: "3008"
         },
         kill_timeout: 10000
     }

@@ -1,5 +1,7 @@
 // Configure structured, secret-masking application logging.
 import logger from "anyhow"
+import {parseBooleanEnvFlag} from "../../shared/env-flag"
+import {readSetting} from "./settings"
 
 // Keys are compared lowercased, so camelCase and snake_case spellings of the same field both match.
 const maskedFields = new Set(
@@ -21,6 +23,8 @@ const maskedFields = new Set(
         "tokenEncryptionKey",
         "schedulerSecret",
         "smtpPassword",
+        "cloudflareApiToken",
+        "cloudflare_api_token",
         "emailVerificationTokenHash",
         "confirmationToken"
     ].map((field) => field.toLowerCase())
@@ -59,7 +63,7 @@ logger.setOptions({
     unhandledRejections: true
 })
 
-if (process.env.NODE_ENV === "production" && process.env.PLS_JSON_LOGGING === "true") {
+if (process.env.NODE_ENV === "production" && parseBooleanEnvFlag(readSetting("logging.json")) === true) {
     logger.setOptions({levelOnConsole: false})
     logger.setup({
         name: "gcloud",

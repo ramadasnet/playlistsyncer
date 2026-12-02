@@ -25,18 +25,19 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 
 ## Conventions
 
-- Every env var is `PLS_`-prefixed; full list with comments in `.env.example`
-- `server/preload.ts` is passed via `bun --preload` by all dev/start/PM2 commands — it fills env from Infisical when `PLS_INFISICAL_CLIENT_ID` is set; always launch through package.json scripts/Make targets, never bare `nuxt`
+- Every env var is `PLS_`-prefixed except the shared `CLOUDFLARE_API_TOKEN` (default Cloudflare SMTP password fallback); full list with comments in `.env.example`
+- Settings: production defaults in `settings.json`, dev overrides in `settings.development.json`, read through `server/utils/settings.ts`; env overrides are `PLS_` + the setting path with `_` (`PLS_smtp_password`); Infisical secrets are the path without prefix (`smtp_password`), loaded by SetMeUp `loadFromInfisical`. Add a new setting to `settings.json` and `serverConfigPaths`, never as a zod default
+- `server/preload.ts` is passed via `bun --preload` by all dev/start/PM2 commands — it loads Infisical settings (kept on globalThis, never written to env) when `PLS_infisical_clientId` is set; always launch through package.json scripts/Make targets, never bare `nuxt`
 - `package.json` `reviewAgents`: draft PRs → @greptile, ready PRs → @cubic
 - `admin/` is excluded from the root tsconfig, the root `nuxt.config.ts` `ignore`, and the main CI `paths-ignore`
 - Bun reads `.env` natively; PM2 additionally passes `env_file: .env`
 
 ## Corner cases
 
-- `PLS_SAFE_MODE=true` blocks all writes to music providers and logs what would change
-- Spotify dev-app quota: `PLS_SPOTIFY_CREDENTIALS` accepts a comma-separated `id:secret` pool; rollover per `PLS_SPOTIFY_MAX_USERS_PER_APP`
+- `PLS_app_safeMode=true` blocks all writes to music providers and logs what would change
+- Spotify dev-app quota: `PLS_spotify_credentials` accepts a comma-separated `id:secret` pool; rollover per `PLS_spotify_maxUsersPerApp`
 - Firestore-with-Mongo-compat URIs need `loadBalanced=true&tls=true&retryWrites=false` (+`authMechanism=MONGODB-OIDC` on GCP) — see `.env.example`
-- Keep `PLS_SHUTDOWN_TIMEOUT_SECONDS` below PM2 `kill_timeout` (10 s) or in-flight syncs get marked failed
+- Keep `PLS_app_shutdownTimeoutSeconds` below PM2 `kill_timeout` (10 s) or in-flight syncs get marked failed
 - `nuxt dev` runs with `--no-fork` + preload; forking would skip Infisical loading
 - `.cloudflared/` holds the named-tunnel material used by `make dev` (git-ignored)
 

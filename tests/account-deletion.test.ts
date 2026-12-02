@@ -21,7 +21,7 @@ globals.readBody = async () => taskRequestBody
 globals.setResponseStatus = () => undefined
 globals.getCookie = getCookie
 
-const mongoUri = process.env.PLS_MONGODB_URI
+const mongoUri = process.env.PLS_mongodb_uri
 const config = getServerConfig()
 const originalSessionSecret = config.sessionSecret
 // The sync busy check relies on the Nitro auto-imported createError.
@@ -77,7 +77,7 @@ describe.skipIf(!mongoUri)("disconnecting providers and deleting accounts agains
     beforeEach(async () => {
         await ensureIndexes()
         globals.createError = createError
-        // CI has no PLS_SESSION_SECRET. Fill the cached config the same way the OAuth flow test does.
+        // CI has no PLS_security_sessionSecret. Fill the cached config the same way the OAuth flow test does.
         config.sessionSecret = config.sessionSecret || "account-deletion-session"
     })
 

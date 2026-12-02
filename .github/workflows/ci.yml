@@ -29,8 +29,8 @@ jobs:
                     --health-timeout 5s
                     --health-retries 12
         env:
-            PLS_MONGODB_URI: mongodb://localhost:27017
-            PLS_MONGODB_DATABASE: playlistsyncer-ci
+            PLS_mongodb_uri: mongodb://localhost:27017
+            PLS_mongodb_database: playlistsyncer-ci
         steps:
             - uses: actions/checkout@v7
 

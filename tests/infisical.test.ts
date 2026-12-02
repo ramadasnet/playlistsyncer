@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, spyOn, test} from "bun:test"
 import {preloadInfisicalSecrets} from "../server/utils/infisical"
 
-const settings = {PLS_INFISICAL_CLIENT_ID: "client-id", PLS_INFISICAL_CLIENT_SECRET: "client-secret", PLS_INFISICAL_PROJECT_ID: "project-id"}
+const settings = {PLS_infisical_clientId: "client-id", PLS_infisical_clientSecret: "client-secret", PLS_infisical_projectId: "project-id"}
 
 function secret(secretKey: string, secretValue: string) {
     return {secretKey, secretValue}
@@ -19,55 +19,44 @@ describe("Infisical secrets", () => {
     })
 
     test("does nothing without a client ID", async () => {
-        await preloadInfisicalSecrets({PLS_INFISICAL_PROJECT_ID: "project-id"})
+        await preloadInfisicalSecrets({PLS_infisical_projectId: "project-id"})
         expect(fetchSpy).not.toHaveBeenCalled()
     })
 
     test("requires the client secret and project ID", async () => {
-        await expect(preloadInfisicalSecrets({PLS_INFISICAL_CLIENT_ID: "client-id", PLS_INFISICAL_PROJECT_ID: "project-id"})).rejects.toThrow("PLS_INFISICAL_CLIENT_SECRET")
-        await expect(preloadInfisicalSecrets({PLS_INFISICAL_CLIENT_ID: "client-id", PLS_INFISICAL_CLIENT_SECRET: "client-secret"})).rejects.toThrow("PLS_INFISICAL_PROJECT_ID")
+        await expect(preloadInfisicalSecrets({PLS_infisical_clientId: "client-id", PLS_infisical_projectId: "project-id"})).rejects.toThrow("infisical.clientSecret")
+        await expect(preloadInfisicalSecrets({PLS_infisical_clientId: "client-id", PLS_infisical_clientSecret: "client-secret"})).rejects.toThrow("infisical.projectId")
         expect(fetchSpy).not.toHaveBeenCalled()
     })
 
-    test("overrides deployment variables while protecting Infisical bootstrap settings", async () => {
-        fetchSpy.mockResolvedValueOnce(Response.json({accessToken: "access-token"}))
-        fetchSpy.mockResolvedValueOnce(
+    test("loads secrets as settings with SetMeUp and ignores the Infisical bootstrap settings", async () => {
+        fetchSpy.mockResolvedValueOnce(Response.json({accessToken: "access-token"})).mockResolvedValueOnce(
             Response.json({
                 secrets: [
-                    secret("PLS_SESSION_SECRET", "direct"),
-                    secret("PLS_MONGODB_URI", "mongodb://infisical"),
-                    secret("PLS_SMTP_HOST", "smtp.example.com"),
-                    secret("PLS_SMTP_PASSWORD", ""),
-                    secret("PLS_SPOTIFY_CREDENTIALS", '["do not normalize"]'),
-                    secret("PLS_ADMIN_GOOGLE_CLIENT_SECRET", "TRUE"),
-                    secret("PLS_INFISICAL_ENVIRONMENT", "prod"),
-                    secret("PLS_INFISICAL_SECRET_PATH", "/unexpected")
+                    secret("security_sessionSecret", "direct"),
+                    secret("mongodb_uri", "mongodb://infisical"),
+                    secret("smtp_host", "smtp.example.com"),
+                    secret("smtp_password", ""),
+                    secret("spotify_credentials", '["do not normalize"]'),
+                    secret("admin_google_clientSecret", "TRUE"),
+                    secret("infisical_secretPath", "/unexpected")
                 ],
-                imports: [{secrets: [secret("PLS_SESSION_SECRET", "imported"), secret("PLS_SCHEDULER_SECRET", "imported")]}]
+                imports: [{secrets: [secret("security_sessionSecret", "imported"), secret("security_schedulerSecret", "imported")]}]
             })
         )
-        const env: Record<string, string | undefined> = {
-            ...settings,
-            PLS_INFISICAL_ENVIRONMENT: "staging",
-            PLS_MONGODB_URI: "mongodb://local",
-            PLS_SMTP_HOST: "",
-            PLS_SMTP_PASSWORD: "local-password",
-            PLS_SMTP_USER: "local-user"
-        }
+        const env: Record<string, string | undefined> = {...settings, PLS_infisical_environment: "staging", PLS_smtp_user: "local-user"}
 
-        await preloadInfisicalSecrets(env)
+        const loaded = await preloadInfisicalSecrets(env)
 
-        expect(env.PLS_SESSION_SECRET).toBe("direct")
-        expect(env.PLS_SCHEDULER_SECRET).toBe("imported")
-        expect(env.PLS_MONGODB_URI).toBe("mongodb://infisical")
-        expect(env.PLS_SMTP_HOST).toBe("smtp.example.com")
-        expect(env.PLS_SMTP_PASSWORD).toBe("")
-        expect(env.PLS_SMTP_USER).toBe("local-user")
-        expect(env.PLS_SPOTIFY_CREDENTIALS).toBe('["do not normalize"]')
-        expect(env.PLS_ADMIN_GOOGLE_CLIENT_SECRET).toBe("TRUE")
-        expect(env.PLS_INFISICAL_ENVIRONMENT).toBe("staging")
-        expect(env.PLS_INFISICAL_SECRET_PATH).toBeUndefined()
-        expect(env.PLS_INFISICAL_CLIENT_SECRET).toBeUndefined()
+        expect(loaded).toEqual({
+            security: {sessionSecret: "direct", schedulerSecret: "imported"},
+            mongodb: {uri: "mongodb://infisical"},
+            smtp: {host: "smtp.example.com", password: ""},
+            spotify: {credentials: '["do not normalize"]'},
+            admin: {google: {clientSecret: "TRUE"}}
+        })
+        expect(env.PLS_smtp_user).toBe("local-user")
+        expect(env.PLS_infisical_clientSecret).toBeUndefined()
 
         const [loginUrl, loginInit] = fetchSpy.mock.calls[0]!
         expect(String(loginUrl)).toBe("https://app.infisical.com/api/v1/auth/universal-auth/login")

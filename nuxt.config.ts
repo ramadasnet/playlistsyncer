@@ -1,11 +1,11 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
-import {resolveAppUrl} from "./shared/app-url"
-import {resolvePublicSafeMode} from "./shared/env-flag"
+import {isPublicSafeMode, parseBooleanEnvFlag} from "./shared/env-flag"
 import {defaultSyncIntervalMinutes} from "./shared/sync-cadence"
+import {readSetting} from "./server/utils/settings"
 
-const appUrl = resolveAppUrl(process.env)
+const appUrl = String(readSetting("app.url"))
 const appHost = new URL(appUrl).hostname
-const syncIntervalMinutes = Number(process.env.PLS_TASKSYNC_INTERVAL || defaultSyncIntervalMinutes)
+const syncIntervalMinutes = Number(readSetting("sync.intervalMinutes") || defaultSyncIntervalMinutes)
 
 export default defineNuxtConfig({
     compatibilityDate: "2025-07-15",
@@ -22,7 +22,7 @@ export default defineNuxtConfig({
     },
     css: ["~/assets/css/main.css"],
     // DevTools instruments the whole app; keep it opt-in so idle `nuxt dev` stays lean.
-    devtools: {enabled: process.env.PLS_DEVTOOLS === "true"},
+    devtools: {enabled: parseBooleanEnvFlag(readSetting("app.devtools")) === true},
     modules: ["@pinia/nuxt"],
     sourcemap: {
         server: false
@@ -46,12 +46,12 @@ export default defineNuxtConfig({
     },
     runtimeConfig: {
         public: {
-            appName: process.env.PLS_APP_NAME || "PlaylistSyncer",
-            supportEmail: process.env.PLS_SUPPORT_EMAIL,
-            chatlabHelpUrl: process.env.PLS_CHATLAB_HELP_URL,
+            appName: String(readSetting("app.name") || "PlaylistSyncer"),
+            supportEmail: String(readSetting("app.supportEmail") ?? ""),
+            chatlabHelpUrl: String(readSetting("app.chatlabHelpUrl") ?? ""),
             siteUrl: appUrl,
             syncIntervalMinutes: Number.isInteger(syncIntervalMinutes) && syncIntervalMinutes > 0 ? syncIntervalMinutes : defaultSyncIntervalMinutes,
-            safeMode: resolvePublicSafeMode(process.env)
+            safeMode: isPublicSafeMode(readSetting("app.safeMode"))
         }
     },
     typescript: {

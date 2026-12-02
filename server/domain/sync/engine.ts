@@ -380,7 +380,7 @@ async function applyDesired(
     if (retained.length) {
         logger.info("Sync.applyDesired", account.provider, `Playlist ${playlistId}`, playlistName, `Kept ${retained.length} tracks the provider cannot remove`)
     }
-    // PLS_SAFE_MODE logs the planned membership and leaves music providers untouched.
+    // app.safeMode logs the planned membership and leaves music providers untouched.
     if (safeMode) {
         logSafeModePlaylistUpdate({
             provider: account.provider,

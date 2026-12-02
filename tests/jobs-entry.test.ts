@@ -12,10 +12,10 @@ describe("jobs process entry", () => {
                 ...process.env,
                 NODE_ENV: "development",
                 // A refused port keeps the startup await pending, which is when Bun rejects require() of this module.
-                PLS_MONGODB_URI: "mongodb://127.0.0.1:1/playlistsyncer",
-                PLS_INFISICAL_CLIENT_ID: "",
-                PLS_INFISICAL_CLIENT_SECRET: "",
-                PLS_JSON_LOGGING: "false"
+                PLS_mongodb_uri: "mongodb://127.0.0.1:1/playlistsyncer",
+                PLS_infisical_clientId: "",
+                PLS_infisical_clientSecret: "",
+                PLS_logging_json: "false"
             },
             encoding: "utf8",
             timeout: 15000

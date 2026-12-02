@@ -25,6 +25,7 @@ COPY --from=builder --chown=bun:bun /app/node_modules ./node_modules
 COPY --from=builder --chown=bun:bun /app/package.json ./package.json
 COPY --from=builder --chown=bun:bun /app/tsconfig.json ./tsconfig.json
 COPY --from=builder --chown=bun:bun /app/jobs.json ./jobs.json
+COPY --from=builder --chown=bun:bun /app/settings.json ./settings.json
 COPY --from=builder --chown=bun:bun /app/ecosystem.config.cjs ./ecosystem.config.cjs
 
 USER bun

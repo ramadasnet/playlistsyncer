@@ -1,4 +1,5 @@
 import {fileURLToPath} from "node:url"
+import {readSetting} from "../server/utils/settings"
 
 const shared = fileURLToPath(new URL("../shared", import.meta.url))
 
@@ -7,7 +8,7 @@ export default defineNuxtConfig({
     devtools: {enabled: false},
     vite: {
         server: {
-            allowedHosts: [new URL(process.env.PLS_ADMIN_URL || "http://localhost:3009").hostname]
+            allowedHosts: [new URL(String(readSetting("admin.url"))).hostname]
         }
     },
     alias: {"~~/shared": shared},

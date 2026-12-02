@@ -1,13 +1,10 @@
-// Parse and cache configuration from environment variables.
+// Parse and cache the server settings loaded by SetMeUp (settings files and PLS_ environment overrides).
 
 import {BlockList, isIP} from "node:net"
 import {z} from "zod"
-import {resolveAppUrl} from "../../shared/app-url"
 import {parseBooleanEnvFlag} from "../../shared/env-flag"
-import {defaultSyncIntervalMinutes} from "../../shared/sync-cadence"
 import logger from "./logger"
-
-export {resolveAppUrl} from "../../shared/app-url"
+import {readSetting, settingEnvName} from "./settings"
 
 const optionalCredential = z.preprocess((value) => (value === "" ? undefined : value), z.string().min(1).optional())
 // A PEM key kept on one line in .env or a secret store uses literal \n separators.
@@ -21,7 +18,7 @@ const urlList = z.preprocess(
                   .map((url) => url.trim())
                   .filter(Boolean)
             : value,
-    z.array(z.url({protocol: /^https$/})).default([])
+    z.array(z.url({protocol: /^https$/}))
 )
 // User event webhooks may point at internal receivers, so plain http is allowed.
 const webhookUrlList = z.preprocess(
@@ -32,7 +29,7 @@ const webhookUrlList = z.preprocess(
                   .map((url) => url.trim())
                   .filter(Boolean)
             : value,
-    z.array(z.url({protocol: /^https?$/})).default([])
+    z.array(z.url({protocol: /^https?$/}))
 )
 // Spotify app credentials as clientId:clientSecret pairs, comma-separated and in selection order.
 const spotifyCredentialPairs = z.preprocess(
@@ -47,33 +44,35 @@ const spotifyCredentialPairs = z.preprocess(
                       return {clientId: pair.slice(0, separator < 0 ? undefined : separator).trim(), clientSecret: (separator < 0 ? "" : pair.slice(separator + 1)).trim()}
                   })
             : value,
-    z.array(z.object({clientId: z.string().min(1), clientSecret: z.string().min(1)})).default([])
+    z.array(z.object({clientId: z.string().min(1), clientSecret: z.string().min(1)}))
 )
-const optionalPort = z.preprocess((value) => (value === "" || value === undefined || value === null ? 465 : value), z.coerce.number().int().min(1).max(65535))
+const port = z.coerce.number().int().min(1).max(65535)
 const booleanFlag = z.preprocess((value) => {
     const parsed = parseBooleanEnvFlag(value)
     return parsed === undefined ? value : parsed
-}, z.boolean().default(false))
+}, z.boolean())
 // Requests per minute allowed for a provider API; 0 disables pacing but keeps the rate limit cooldown.
-const requestsPerMinute = (fallback: number) => z.preprocess((value) => (value === "" || value === undefined || value === null ? fallback : value), z.coerce.number().int().min(0))
+const requestsPerMinute = z.coerce.number().int().min(0)
 const appUrl = z
     .string()
     .url()
     .refine((value) => new URL(value).pathname === "/" && !new URL(value).search && !new URL(value).hash, {
-        message: "PLS_APP_URL must contain only an origin"
+        message: "app.url must contain only an origin"
     })
     .transform((value) => new URL(value).origin)
-    .prefault(() => resolveAppUrl({NODE_ENV: process.env.NODE_ENV}))
+
+export const cloudflareSmtpHost = "smtp.mx.cloudflare.net"
+export const cloudflareSmtpUser = "api_token"
 
 const serverConfigSchema = z.object({
-    appUrl: z.preprocess((value) => (value === "" ? undefined : value), appUrl),
+    appUrl,
     mongodbUri: optionalCredential,
-    mongodbDatabase: z.preprocess((value) => (value === "" ? undefined : value), z.string().min(1).default("playlistsyncer")),
+    mongodbDatabase: z.string().min(1),
     sessionSecret: optionalCredential,
     tokenEncryptionKey: optionalCredential,
     schedulerSecret: optionalCredential,
     spotifyCredentials: spotifyCredentialPairs,
-    spotifyMaxUsersPerApp: z.preprocess((value) => (value === "" || value === undefined || value === null ? 5 : value), z.coerce.number().int().min(1)),
+    spotifyMaxUsersPerApp: z.coerce.number().int().min(1),
     googleClientId: optionalCredential,
     googleClientSecret: optionalCredential,
     amazonClientId: optionalCredential,
@@ -87,31 +86,33 @@ const serverConfigSchema = z.object({
     appleClientId: optionalCredential,
     appleSigninKeyId: optionalCredential,
     appleSigninPrivateKey: optionalPrivateKey,
-    spotifyMaxRequestsPerMinute: requestsPerMinute(120),
-    youtubeMaxRequestsPerMinute: requestsPerMinute(300),
-    tidalMaxRequestsPerMinute: requestsPerMinute(60),
-    soundcloudMaxRequestsPerMinute: requestsPerMinute(60),
-    appleMaxRequestsPerMinute: requestsPerMinute(120),
-    amazonMaxRequestsPerMinute: requestsPerMinute(60),
-    userProviderRequestsPerMinute: requestsPerMinute(40),
-    syncIntervalMinutes: z.coerce.number().int().min(1).default(defaultSyncIntervalMinutes),
-    smtpHost: optionalCredential.default("smtp.mx.cloudflare.net"),
-    smtpPort: optionalPort,
-    smtpUser: optionalCredential.default("api_token"),
+    spotifyMaxRequestsPerMinute: requestsPerMinute,
+    youtubeMaxRequestsPerMinute: requestsPerMinute,
+    tidalMaxRequestsPerMinute: requestsPerMinute,
+    soundcloudMaxRequestsPerMinute: requestsPerMinute,
+    appleMaxRequestsPerMinute: requestsPerMinute,
+    amazonMaxRequestsPerMinute: requestsPerMinute,
+    userProviderRequestsPerMinute: requestsPerMinute,
+    syncIntervalMinutes: z.coerce.number().int().min(1),
+    smtpHost: optionalCredential,
+    smtpPort: port,
+    smtpUser: optionalCredential,
     smtpPassword: optionalCredential,
     smtpFrom: optionalCredential,
+    cloudflareApiToken: optionalCredential,
     safeMode: booleanFlag,
     extensionRedirectUris: urlList,
     userWebhookUrls: webhookUrlList,
     // Seconds a stopping process waits for in-flight sync runs; keep it below the container's stop grace period.
-    shutdownTimeoutSeconds: z.coerce.number().int().min(1).default(8)
+    shutdownTimeoutSeconds: z.coerce.number().int().min(1)
 })
 
 export type ServerConfig = z.infer<typeof serverConfigSchema>
 
-// Validate raw configuration values and apply documented defaults.
+// Validate configuration values over the defaults from the settings files; a blank value, such as one cleared in Admin, uses the default.
 export function parseServerConfig(values: Record<string, unknown>): ServerConfig {
-    return serverConfigSchema.parse(values)
+    const defined = Object.entries(values).filter(([, value]) => value !== undefined && value !== "")
+    return serverConfigSchema.parse({...getEnvironmentConfig({NODE_ENV: process.env.NODE_ENV}), ...Object.fromEntries(defined)})
 }
 
 let cachedConfig: ServerConfig | undefined
@@ -125,52 +126,59 @@ export function clearServerConfigCache(): void {
     cachedConfig = undefined
 }
 
-export const serverConfigKeys = {
-    appUrl: "PLS_APP_URL",
-    mongodbUri: "PLS_MONGODB_URI",
-    mongodbDatabase: "PLS_MONGODB_DATABASE",
-    sessionSecret: "PLS_SESSION_SECRET",
-    tokenEncryptionKey: "PLS_TOKEN_ENCRYPTION_KEY",
-    schedulerSecret: "PLS_SCHEDULER_SECRET",
-    spotifyCredentials: "PLS_SPOTIFY_CREDENTIALS",
-    spotifyMaxUsersPerApp: "PLS_SPOTIFY_MAX_USERS_PER_APP",
-    googleClientId: "PLS_GOOGLE_CLIENT_ID",
-    googleClientSecret: "PLS_GOOGLE_CLIENT_SECRET",
-    amazonClientId: "PLS_AMAZON_CLIENT_ID",
-    amazonClientSecret: "PLS_AMAZON_CLIENT_SECRET",
-    amazonMusicApiBaseUrl: "PLS_AMAZON_MUSIC_API_BASE_URL",
-    tidalClientId: "PLS_TIDAL_CLIENT_ID",
-    tidalClientSecret: "PLS_TIDAL_CLIENT_SECRET",
-    soundcloudClientId: "PLS_SOUNDCLOUD_CLIENT_ID",
-    soundcloudClientSecret: "PLS_SOUNDCLOUD_CLIENT_SECRET",
-    appleTeamId: "PLS_APPLE_TEAM_ID",
-    appleClientId: "PLS_APPLE_CLIENT_ID",
-    appleSigninKeyId: "PLS_APPLE_SIGNIN_KEY_ID",
-    appleSigninPrivateKey: "PLS_APPLE_SIGNIN_PRIVATE_KEY",
-    spotifyMaxRequestsPerMinute: "PLS_SPOTIFY_MAX_REQUESTS_PER_MINUTE",
-    youtubeMaxRequestsPerMinute: "PLS_YOUTUBE_MAX_REQUESTS_PER_MINUTE",
-    tidalMaxRequestsPerMinute: "PLS_TIDAL_MAX_REQUESTS_PER_MINUTE",
-    soundcloudMaxRequestsPerMinute: "PLS_SOUNDCLOUD_MAX_REQUESTS_PER_MINUTE",
-    appleMaxRequestsPerMinute: "PLS_APPLE_MAX_REQUESTS_PER_MINUTE",
-    amazonMaxRequestsPerMinute: "PLS_AMAZON_MAX_REQUESTS_PER_MINUTE",
-    userProviderRequestsPerMinute: "PLS_USER_PROVIDER_REQUESTS_PER_MINUTE",
-    syncIntervalMinutes: "PLS_TASKSYNC_INTERVAL",
-    smtpHost: "PLS_SMTP_HOST",
-    smtpPort: "PLS_SMTP_PORT",
-    smtpUser: "PLS_SMTP_USER",
-    smtpPassword: "PLS_SMTP_PASSWORD",
-    smtpFrom: "PLS_SMTP_FROM",
-    safeMode: "PLS_SAFE_MODE",
-    extensionRedirectUris: "PLS_EXTENSION_REDIRECT_URIS",
-    userWebhookUrls: "PLS_USER_WEBHOOK_URLS",
-    shutdownTimeoutSeconds: "PLS_SHUTDOWN_TIMEOUT_SECONDS"
+// Setting path of each config field in settings.json.
+export const serverConfigPaths = {
+    appUrl: "app.url",
+    mongodbUri: "mongodb.uri",
+    mongodbDatabase: "mongodb.database",
+    sessionSecret: "security.sessionSecret",
+    tokenEncryptionKey: "security.tokenEncryptionKey",
+    schedulerSecret: "security.schedulerSecret",
+    spotifyCredentials: "spotify.credentials",
+    spotifyMaxUsersPerApp: "spotify.maxUsersPerApp",
+    googleClientId: "google.clientId",
+    googleClientSecret: "google.clientSecret",
+    amazonClientId: "amazon.clientId",
+    amazonClientSecret: "amazon.clientSecret",
+    amazonMusicApiBaseUrl: "amazon.musicApiBaseUrl",
+    tidalClientId: "tidal.clientId",
+    tidalClientSecret: "tidal.clientSecret",
+    soundcloudClientId: "soundcloud.clientId",
+    soundcloudClientSecret: "soundcloud.clientSecret",
+    appleTeamId: "apple.teamId",
+    appleClientId: "apple.clientId",
+    appleSigninKeyId: "apple.signinKeyId",
+    appleSigninPrivateKey: "apple.signinPrivateKey",
+    spotifyMaxRequestsPerMinute: "spotify.maxRequestsPerMinute",
+    youtubeMaxRequestsPerMinute: "youtube.maxRequestsPerMinute",
+    tidalMaxRequestsPerMinute: "tidal.maxRequestsPerMinute",
+    soundcloudMaxRequestsPerMinute: "soundcloud.maxRequestsPerMinute",
+    appleMaxRequestsPerMinute: "apple.maxRequestsPerMinute",
+    amazonMaxRequestsPerMinute: "amazon.maxRequestsPerMinute",
+    userProviderRequestsPerMinute: "users.providerRequestsPerMinute",
+    syncIntervalMinutes: "sync.intervalMinutes",
+    smtpHost: "smtp.host",
+    smtpPort: "smtp.port",
+    smtpUser: "smtp.user",
+    smtpPassword: "smtp.password",
+    smtpFrom: "smtp.from",
+    cloudflareApiToken: "cloudflare.apiToken",
+    safeMode: "app.safeMode",
+    extensionRedirectUris: "app.extensionRedirectUris",
+    userWebhookUrls: "app.userWebhookUrls",
+    shutdownTimeoutSeconds: "app.shutdownTimeoutSeconds"
 } as const
 
-// Read the deployment defaults before applying Infisical settings.
-export function getEnvironmentConfig(env: Record<string, string | undefined> = process.env) {
-    const entries = Object.entries(serverConfigKeys).map(([field, name]) => [field, env[name]])
-    const values = Object.fromEntries(entries) as Record<keyof typeof serverConfigKeys, string | undefined>
-    return {...values, appUrl: resolveAppUrl(env)}
+type ServerConfigField = keyof typeof serverConfigPaths
+
+// Environment variable and Infisical secret name of each field, such as PLS_smtp_password.
+export const serverConfigKeys = Object.fromEntries(Object.entries(serverConfigPaths).map(([field, path]) => [field, settingEnvName(path)])) as Record<ServerConfigField, string>
+
+// Read the settings files, environment overrides and (for the process environment) the Infisical secrets loaded on startup.
+// CLOUDFLARE_API_TOKEN is the shared fallback when cloudflare.apiToken is not set.
+export function getEnvironmentConfig(env: Record<string, string | undefined> = process.env, infisical = env === process.env): Record<ServerConfigField, unknown> {
+    const values = Object.fromEntries(Object.entries(serverConfigPaths).map(([field, path]) => [field, readSetting(path, env, infisical)])) as Record<ServerConfigField, unknown>
+    return {...values, cloudflareApiToken: values.cloudflareApiToken || env.CLOUDFLARE_API_TOKEN}
 }
 
 // Keep synchronous consumers on the last validated configuration.
@@ -236,21 +244,21 @@ export function checkStartupConfig(config: ServerConfig, role: "website" | "jobs
     }
 
     const required = {
-        PLS_MONGODB_URI: config.mongodbUri,
-        PLS_TOKEN_ENCRYPTION_KEY: config.tokenEncryptionKey,
-        ...(role === "website" ? {PLS_SESSION_SECRET: config.sessionSecret} : {PLS_SCHEDULER_SECRET: config.schedulerSecret})
+        [serverConfigKeys.mongodbUri]: config.mongodbUri,
+        [serverConfigKeys.tokenEncryptionKey]: config.tokenEncryptionKey,
+        ...(role === "website" ? {[serverConfigKeys.sessionSecret]: config.sessionSecret} : {[serverConfigKeys.schedulerSecret]: config.schedulerSecret})
     }
     for (const [name, value] of Object.entries(required)) {
         if (!value) errors.push(`${name} is required`)
     }
     if (!isPublicAppOrigin(config.appUrl)) {
-        errors.push(`PLS_APP_URL must be the public https origin, not ${config.appUrl}`)
+        errors.push(`${serverConfigKeys.appUrl} must be the public https origin, not ${config.appUrl}`)
     }
     if (!config.smtpHost) {
         warnings.push(
             role === "website"
-                ? "PLS_SMTP_HOST is not set; no email is sent, so users whose provider shares no email (all SoundCloud users) cannot confirm one or enable weekly summaries"
-                : "PLS_SMTP_HOST is not set; weekly sync summaries are not sent"
+                ? `${serverConfigKeys.smtpHost} is not set; no email is sent, so users whose provider shares no email (all SoundCloud users) cannot confirm one or enable weekly summaries`
+                : `${serverConfigKeys.smtpHost} is not set; weekly sync summaries are not sent`
         )
     }
     return {errors, warnings}
