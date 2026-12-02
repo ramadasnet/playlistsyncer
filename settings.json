@@ -1,7 +1,7 @@
 {
     // Production defaults. Development overrides live in settings.development.json. Secrets stay empty here:
-    // set them in Infisical or as environment variables named PLS_ plus the setting path, for example
-    // PLS_smtp_password or PLS_security_sessionSecret.
+    // set them in Infisical (setting path with _, for example smtp_password) or as environment variables
+    // named PLS_ plus that path, for example PLS_smtp_password or PLS_security_sessionSecret.
     "admin": {
         // Google accounts allowed to sign in to the admin site (comma-separated in PLS_admin_allowedEmails).
         "allowedEmails": [],
@@ -52,8 +52,8 @@
         "clientSecret": ""
     },
     "infisical": {
-        // Universal Auth machine identity. Leave clientId empty to skip Infisical; the secrets it holds use the
-        // same names as the environment overrides (PLS_smtp_password) and are only loaded on startup.
+        // Universal Auth machine identity, set with PLS_infisical_* variables. Leave clientId empty to skip Infisical.
+        // Secrets are setting paths with _ and no prefix (smtp_password) and are only loaded on startup.
         "clientId": "",
         "clientSecret": "",
         "environment": "prod",

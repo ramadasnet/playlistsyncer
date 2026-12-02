@@ -1,7 +1,8 @@
 import {createHmac} from "node:crypto"
 import {z} from "zod"
-import {cloudflareSmtpHost, cloudflareSmtpUser, getEnvironmentConfig, isPublicAppOrigin, parseServerConfig, serverConfigKeys} from "./config"
-import {infisicalFallback, readInfisicalSecrets, runtimeInfisicalConnection, saveInfisicalSecrets} from "./infisical"
+import {cloudflareSmtpHost, cloudflareSmtpUser, getEnvironmentConfig, isPublicAppOrigin, parseServerConfig, serverConfigPaths} from "./config"
+import {readInfisicalSecrets, runtimeInfisicalConnection, saveInfisicalSecrets} from "./infisical"
+import {getSettingPath, type SettingsTree} from "./settings"
 
 export const settingGroups = [
     {label: "Spotify", fields: {spotifyCredentials: {label: "App credentials", secret: true, hint: "Comma-separated client ID:secret pairs"}, spotifyMaxUsersPerApp: {label: "Maximum users per app"}}},
@@ -68,6 +69,19 @@ export const settingsUpdateSchema = z.strictObject({
 type Settings = z.infer<typeof settingsSchema>
 type SettingsUpdate = z.infer<typeof settingsUpdateSchema>
 
+// Nest changed fields under their setting paths, which SetMeUp saves as smtp_password and so on.
+function settingsTree(entries: [SettingKey, string][]): SettingsTree {
+    const tree: SettingsTree = {}
+    for (const [name, value] of entries) {
+        const keys = serverConfigPaths[name].split(".")
+        const leaf = keys.pop()!
+        let node = tree
+        for (const key of keys) node = (node[key] ??= {}) as SettingsTree
+        node[leaf] = value
+    }
+    return tree
+}
+
 export class InvalidRuntimeSettings extends Error {
     constructor(readonly fields: string[]) {
         super("Invalid application settings")
@@ -77,8 +91,7 @@ export class InvalidRuntimeSettings extends Error {
 export class StaleRuntimeSettings extends Error {}
 
 function runtimeDefaults() {
-    const fallback = Object.fromEntries(settingKeys.map((name) => [serverConfigKeys[name], infisicalFallback(serverConfigKeys[name])]))
-    return getEnvironmentConfig({...process.env, ...fallback})
+    return getEnvironmentConfig(process.env, false)
 }
 
 export function mergeRuntimeSettings(values: Settings, environment = runtimeDefaults()) {
@@ -114,8 +127,8 @@ export async function readRuntimeSettings(connection = runtimeInfisicalConnectio
     if (!connection) return {revision: null, values}
     const secrets = await readInfisicalSecrets(connection)
     for (const name of settingKeys) {
-        const value = secrets[serverConfigKeys[name]]
-        if (value !== undefined) values[name] = value
+        const value = getSettingPath(secrets, serverConfigPaths[name])
+        if (typeof value === "string") values[name] = value
     }
     const revision = Object.keys(values).length ? createHmac("sha256", connection.clientSecret).update(JSON.stringify(values)).digest("hex") : null
     return {revision, values}
@@ -143,7 +156,7 @@ export function updateRuntimeSettings({revision, changes}: SettingsUpdate) {
         if (usesCloudflareToken(previous) && !usesCloudflareToken(next) && next.smtpUser && !next.smtpPassword) {
             throw new InvalidRuntimeSettings(["smtpPassword"])
         }
-        await saveInfisicalSecrets(Object.fromEntries(entries.map(([name, value]) => [serverConfigKeys[name], value])), connection)
+        await saveInfisicalSecrets(settingsTree(entries), connection)
 
         const saved = await readRuntimeSettings(connection)
         if (entries.some(([name, value]) => saved.values[name] !== value)) throw new Error("Saved settings are not yet visible in Infisical")

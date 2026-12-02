@@ -127,7 +127,7 @@ Secrets will be masked automatically, except for `DEBUG` which might contain the
 
 ## Settings
 
-Settings are loaded with SetMeUp. `settings.json` holds the production defaults (no credentials or other secrets), and `settings.development.json` only the overrides for local development; `settings.<NODE_ENV>.json` is loaded over `settings.json`. Any setting can be overridden by an environment variable or Infisical secret named `PLS_` plus its path in `settings.json`, with `_` between levels: `smtp.password` is `PLS_smtp_password`, `admin.google.clientId` is `PLS_admin_google_clientId`. An empty variable is ignored, so the settings files keep providing that default. List settings take comma-separated values in a variable. `CLOUDFLARE_API_TOKEN` is the one shared variable without the prefix.
+Settings are loaded with SetMeUp. `settings.json` holds the production defaults (no credentials or other secrets), and `settings.development.json` only the overrides for local development; `settings.<NODE_ENV>.json` is loaded over `settings.json`. Any setting can be overridden by an environment variable named `PLS_` plus its path in `settings.json`, with `_` between levels: `smtp.password` is `PLS_smtp_password`, `admin.google.clientId` is `PLS_admin_google_clientId`. Infisical secrets use the same path without the prefix (`smtp_password`), as SetMeUp maps them, and take precedence over both. An empty variable is ignored, so the settings files keep providing that default. List settings take comma-separated values in a variable. `CLOUDFLARE_API_TOKEN` is the one shared variable without the prefix.
 
 ## Environment variables
 
@@ -359,14 +359,14 @@ To deploy updates, pull the changes, build the image again, then remove and run 
 
 Instead of putting every secret in `.env`, the processes can load them from Infisical when they start. Create a machine identity with Universal Auth and read access to the project environment, then set only `PLS_infisical_clientId`, `PLS_infisical_clientSecret` and `PLS_infisical_projectId` (plus `PLS_infisical_environment` if it is not `prod`) in `.env`. Store the other variables in Infisical with the same names.
 
-| Variable                     | Description                                                                                     | Default when unset                            |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `PLS_infisical_clientId`     | Infisical Universal Auth client ID; when set, startup loads the other variables from Infisical. | Unset; Infisical is not used                  |
-| `PLS_infisical_clientSecret` | Infisical Universal Auth client secret.                                                         | Unset; required with `PLS_infisical_clientId` |
-| `PLS_infisical_projectId`    | Infisical project ID.                                                                           | Unset; required with `PLS_infisical_clientId` |
-| `PLS_infisical_environment`  | Infisical environment slug.                                                                     | `prod`                                        |
-| `PLS_infisical_secretPath`   | Infisical folder path that holds the secrets.                                                   | `/`                                           |
-| `PLS_infisical_siteUrl`      | Infisical instance URL, for the EU cloud or a self-hosted instance.                             | `https://app.infisical.com`                   |
+| Variable                     | Description                                                                                    | Default when unset                            |
+| ---------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `PLS_infisical_clientId`     | Infisical Universal Auth client ID; when set, startup loads the other settings from Infisical. | Unset; Infisical is not used                  |
+| `PLS_infisical_clientSecret` | Infisical Universal Auth client secret.                                                        | Unset; required with `PLS_infisical_clientId` |
+| `PLS_infisical_projectId`    | Infisical project ID.                                                                          | Unset; required with `PLS_infisical_clientId` |
+| `PLS_infisical_environment`  | Infisical environment slug.                                                                    | `prod`                                        |
+| `PLS_infisical_secretPath`   | Infisical folder path that holds the secrets.                                                  | `/`                                           |
+| `PLS_infisical_siteUrl`      | Infisical instance URL, for the EU cloud or a self-hosted instance.                            | `https://app.infisical.com`                   |
 
 The website, jobs worker, and admin use SetMeUp to load Infisical values in `server/preload.ts`. The development and start scripts and PM2 (also used by the default Docker command) pass that preload explicitly. Builds, typechecks, and tests do not contact Infisical. Infisical values override matching environment variables, including values from `.env` or `compose.yaml`; Infisical's connection settings must come from the deployment environment. If Infisical cannot be reached at startup, the process exits and the restart policy tries again. Values are read once at startup and not reloaded while the process runs; restart it to apply changes. Secrets are never written to disk or baked into the image.
 

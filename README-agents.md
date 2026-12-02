@@ -26,8 +26,8 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 ## Conventions
 
 - Every env var is `PLS_`-prefixed except the shared `CLOUDFLARE_API_TOKEN` (default Cloudflare SMTP password fallback); full list with comments in `.env.example`
-- Settings: production defaults in `settings.json`, dev overrides in `settings.development.json`, read through `server/utils/settings.ts`; env/Infisical overrides are `PLS_` + the setting path with `_` (`PLS_smtp_password`). Add a new setting to `settings.json` and `serverConfigPaths`, never as a zod default
-- `server/preload.ts` is passed via `bun --preload` by all dev/start/PM2 commands — it fills env from Infisical when `PLS_infisical_clientId` is set; always launch through package.json scripts/Make targets, never bare `nuxt`
+- Settings: production defaults in `settings.json`, dev overrides in `settings.development.json`, read through `server/utils/settings.ts`; env overrides are `PLS_` + the setting path with `_` (`PLS_smtp_password`); Infisical secrets are the path without prefix (`smtp_password`), loaded by SetMeUp `loadFromInfisical`. Add a new setting to `settings.json` and `serverConfigPaths`, never as a zod default
+- `server/preload.ts` is passed via `bun --preload` by all dev/start/PM2 commands — it loads Infisical settings (kept on globalThis, never written to env) when `PLS_infisical_clientId` is set; always launch through package.json scripts/Make targets, never bare `nuxt`
 - `package.json` `reviewAgents`: draft PRs → @greptile, ready PRs → @cubic
 - `admin/` is excluded from the root tsconfig, the root `nuxt.config.ts` `ignore`, and the main CI `paths-ignore`
 - Bun reads `.env` natively; PM2 additionally passes `env_file: .env`

@@ -298,9 +298,9 @@ describe("application settings", () => {
                     secretPath: "/",
                     mode: "upsert",
                     secrets: [
-                        {secretKey: "PLS_smtp_password", secretValue: "new-password"},
-                        {secretKey: "PLS_smtp_port", secretValue: "587"},
-                        {secretKey: "PLS_smtp_host", secretValue: "smtp.infisical.example"}
+                        {secretKey: "smtp_password", secretValue: "new-password"},
+                        {secretKey: "smtp_port", secretValue: "587"},
+                        {secretKey: "smtp_host", secretValue: "smtp.infisical.example"}
                     ]
                 }
             ])
@@ -310,8 +310,8 @@ describe("application settings", () => {
             expect(audit?.actor).toBe("igor@example.test")
             expect(JSON.stringify(audit)).not.toContain("new-password")
 
-            secrets.set("PLS_smtp_user", "infisical-user")
-            secrets.set("PLS_security_tokenEncryptionKey", "not-reloaded")
+            secrets.set("smtp_user", "infisical-user")
+            secrets.set("security_tokenEncryptionKey", "not-reloaded")
             expect(mergeRuntimeSettings((await readRuntimeSettings()).values)).toMatchObject({
                 smtpHost: "smtp.infisical.example",
                 smtpPort: 587,
@@ -323,11 +323,11 @@ describe("application settings", () => {
             const {revision} = await readRuntimeSettings()
             const cleared = await patch(revision, {smtpPassword: ""})
             expect(cleared.status).toBe(200)
-            expect(secrets.get("PLS_smtp_password")).toBe("")
+            expect(secrets.get("smtp_password")).toBe("")
             // Saved settings apply on restart; the running process keeps its startup configuration.
             expect(getServerConfig().smtpPassword).toBe("deployment-password")
 
-            secrets.delete("PLS_smtp_host")
+            secrets.delete("smtp_host")
             expect(mergeRuntimeSettings((await readRuntimeSettings()).values).smtpHost).toBe("smtp.deployment.example")
         } finally {
             await db.dropDatabase()

@@ -29,44 +29,33 @@ describe("Infisical secrets", () => {
         expect(fetchSpy).not.toHaveBeenCalled()
     })
 
-    test("overrides deployment variables while protecting Infisical bootstrap settings", async () => {
-        fetchSpy.mockResolvedValueOnce(Response.json({accessToken: "access-token"}))
-        fetchSpy.mockResolvedValueOnce(
+    test("loads secrets as settings with SetMeUp and ignores the Infisical bootstrap settings", async () => {
+        fetchSpy.mockResolvedValueOnce(Response.json({accessToken: "access-token"})).mockResolvedValueOnce(
             Response.json({
                 secrets: [
-                    secret("PLS_security_sessionSecret", "direct"),
-                    secret("PLS_mongodb_uri", "mongodb://infisical"),
-                    secret("PLS_smtp_host", "smtp.example.com"),
-                    secret("PLS_smtp_password", ""),
-                    secret("PLS_spotify_credentials", '["do not normalize"]'),
-                    secret("PLS_admin_google_clientSecret", "TRUE"),
-                    secret("PLS_infisical_environment", "prod"),
-                    secret("PLS_infisical_secretPath", "/unexpected")
+                    secret("security_sessionSecret", "direct"),
+                    secret("mongodb_uri", "mongodb://infisical"),
+                    secret("smtp_host", "smtp.example.com"),
+                    secret("smtp_password", ""),
+                    secret("spotify_credentials", '["do not normalize"]'),
+                    secret("admin_google_clientSecret", "TRUE"),
+                    secret("infisical_secretPath", "/unexpected")
                 ],
-                imports: [{secrets: [secret("PLS_security_sessionSecret", "imported"), secret("PLS_security_schedulerSecret", "imported")]}]
+                imports: [{secrets: [secret("security_sessionSecret", "imported"), secret("security_schedulerSecret", "imported")]}]
             })
         )
-        const env: Record<string, string | undefined> = {
-            ...settings,
-            PLS_infisical_environment: "staging",
-            PLS_mongodb_uri: "mongodb://local",
-            PLS_smtp_host: "",
-            PLS_smtp_password: "local-password",
-            PLS_smtp_user: "local-user"
-        }
+        const env: Record<string, string | undefined> = {...settings, PLS_infisical_environment: "staging", PLS_smtp_user: "local-user"}
 
-        await preloadInfisicalSecrets(env)
+        const loaded = await preloadInfisicalSecrets(env)
 
-        expect(env.PLS_security_sessionSecret).toBe("direct")
-        expect(env.PLS_security_schedulerSecret).toBe("imported")
-        expect(env.PLS_mongodb_uri).toBe("mongodb://infisical")
-        expect(env.PLS_smtp_host).toBe("smtp.example.com")
-        expect(env.PLS_smtp_password).toBe("")
+        expect(loaded).toEqual({
+            security: {sessionSecret: "direct", schedulerSecret: "imported"},
+            mongodb: {uri: "mongodb://infisical"},
+            smtp: {host: "smtp.example.com", password: ""},
+            spotify: {credentials: '["do not normalize"]'},
+            admin: {google: {clientSecret: "TRUE"}}
+        })
         expect(env.PLS_smtp_user).toBe("local-user")
-        expect(env.PLS_spotify_credentials).toBe('["do not normalize"]')
-        expect(env.PLS_admin_google_clientSecret).toBe("TRUE")
-        expect(env.PLS_infisical_environment).toBe("staging")
-        expect(env.PLS_infisical_secretPath).toBeUndefined()
         expect(env.PLS_infisical_clientSecret).toBeUndefined()
 
         const [loginUrl, loginInit] = fetchSpy.mock.calls[0]!

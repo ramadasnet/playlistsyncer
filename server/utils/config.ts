@@ -174,10 +174,10 @@ type ServerConfigField = keyof typeof serverConfigPaths
 // Environment variable and Infisical secret name of each field, such as PLS_smtp_password.
 export const serverConfigKeys = Object.fromEntries(Object.entries(serverConfigPaths).map(([field, path]) => [field, settingEnvName(path)])) as Record<ServerConfigField, string>
 
-// Read the settings files and environment overrides before applying Infisical settings.
+// Read the settings files, environment overrides and (for the process environment) the Infisical secrets loaded on startup.
 // CLOUDFLARE_API_TOKEN is the shared fallback when cloudflare.apiToken is not set.
-export function getEnvironmentConfig(env: Record<string, string | undefined> = process.env): Record<ServerConfigField, unknown> {
-    const values = Object.fromEntries(Object.entries(serverConfigPaths).map(([field, path]) => [field, readSetting(path, env)])) as Record<ServerConfigField, unknown>
+export function getEnvironmentConfig(env: Record<string, string | undefined> = process.env, infisical = env === process.env): Record<ServerConfigField, unknown> {
+    const values = Object.fromEntries(Object.entries(serverConfigPaths).map(([field, path]) => [field, readSetting(path, env, infisical)])) as Record<ServerConfigField, unknown>
     return {...values, cloudflareApiToken: values.cloudflareApiToken || env.CLOUDFLARE_API_TOKEN}
 }
 
