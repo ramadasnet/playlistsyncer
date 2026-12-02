@@ -1,7 +1,7 @@
 // Read application settings with SetMeUp. settings.json holds the production defaults, settings.<NODE_ENV>.json
 // the environment overrides, and any key can be overridden by PLS_ plus its path, for example PLS_smtp_password.
-// An empty override is ignored, so the settings files keep providing the default. Secrets loaded from Infisical
-// on startup take precedence over both.
+// An empty override is ignored. Precedence: PLS_ environment variables, then the Infisical secrets loaded on startup,
+// then the settings files.
 import setmeup from "setmeup"
 
 type Env = Record<string, string | undefined>
@@ -38,9 +38,9 @@ export function settingEnvName(path: string): string {
 
 // Infisical applies only to the process environment, never to an explicit env passed by a caller.
 export function readSetting(path: string, env: Env = process.env, infisical = env === process.env): unknown {
-    const secret = infisical ? getSettingPath(state[infisicalKey], path) : undefined
-    if (secret !== undefined) return secret
     const override = env[settingEnvName(path)]
     if (override !== undefined && override !== "") return override
+    const secret = infisical ? getSettingPath(state[infisicalKey], path) : undefined
+    if (secret !== undefined) return secret
     return getSettingPath(loadFiles(env.NODE_ENV || "development"), path)
 }

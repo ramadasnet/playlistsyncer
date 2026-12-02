@@ -206,15 +206,17 @@ describe("privileged admin mutations", () => {
 })
 
 describe("application settings", () => {
-    test("merges stored values over deployment defaults and validates the result", () => {
-        const environment = {...getEnvironmentConfig(), smtpHost: "smtp.deployment.example", smtpPassword: "deployment-password", safeMode: "true"}
-        const config = mergeRuntimeSettings({smtpHost: "smtp.infisical.example", smtpPassword: "", safeMode: "false"}, environment)
-        expect(config.smtpHost).toBe("smtp.infisical.example")
-        expect(config.smtpPassword).toBeUndefined()
-        expect(config.safeMode).toBe(false)
-        expect(mergeRuntimeSettings({}, environment).smtpPassword).toBe("deployment-password")
-        expect(() => mergeRuntimeSettings({smtpPort: "-1"}, environment)).toThrow("Invalid application settings")
-        expect(mergeRuntimeSettings({appUrl: ""}, {...environment, appUrl: "https://configured.example.com"}).appUrl).toBe(getEnvironmentConfig({NODE_ENV: process.env.NODE_ENV}).appUrl)
+    test("merges stored values over the settings files, keeps environment overrides first, and validates the result", () => {
+        const files = getEnvironmentConfig({NODE_ENV: process.env.NODE_ENV}, false)
+        const environment = {...files, smtpHost: "smtp.deployment.example", smtpPassword: "deployment-password", safeMode: "true"}
+        const config = mergeRuntimeSettings({smtpHost: "smtp.infisical.example", smtpPassword: "", smtpPort: "587", safeMode: "false"}, environment, files)
+        expect(config.smtpHost).toBe("smtp.deployment.example")
+        expect(config.smtpPassword).toBe("deployment-password")
+        expect(config.smtpPort).toBe(587)
+        expect(config.safeMode).toBe(true)
+        expect(mergeRuntimeSettings({}, environment, files).smtpPort).toBe(465)
+        expect(() => mergeRuntimeSettings({smtpPort: "-1"}, environment, files)).toThrow("Invalid application settings")
+        expect(mergeRuntimeSettings({appUrl: ""}, files, files).appUrl).toBe(files.appUrl)
     })
 
     test.skipIf(!savedEnv.PLS_mongodb_uri)("authenticates, writes changed settings to Infisical, masks secrets, and audits edits", async () => {
@@ -222,8 +224,6 @@ describe("application settings", () => {
         process.env.PLS_admin_url = "http://localhost:3009"
         process.env.PLS_security_tokenEncryptionKey = "settings-test-key"
         process.env.PLS_smtp_password = "deployment-password"
-        process.env.PLS_smtp_host = "smtp.deployment.example"
-        process.env.PLS_smtp_user = "deployment-user"
         process.env.PLS_infisical_clientId = "test-identity"
         process.env.PLS_infisical_clientSecret = "test-identity-secret"
         process.env.PLS_infisical_projectId = "test-project"
@@ -273,7 +273,7 @@ describe("application settings", () => {
             const initial = JSON.parse(text)
             expect(initial.revision).toBeNull()
             expect(initial.groups.flatMap((group: {fields: unknown[]}) => group.fields)).toContainEqual(expect.objectContaining({name: "smtpPassword", value: null, stored: false, configured: true}))
-            expect(getServerConfig().smtpHost).toBe("smtp.deployment.example")
+            expect(getServerConfig().smtpHost).toBe("smtp.mx.cloudflare.net")
             expect(writes).toEqual([])
             expect((await patch(initial.revision, {smtpPort: "587"}, "https://other.example")).status).toBe(403)
             expect((await patch(initial.revision, {tokenEncryptionKey: "bad-key"})).status).toBe(400)
@@ -282,7 +282,7 @@ describe("application settings", () => {
             expect((await patch(initial.revision, {smtpPort: "587"})).status).toBe(400)
             expect(writes).toEqual([])
 
-            const overrides = {smtpPassword: "new-password", smtpPort: "587", smtpHost: "smtp.infisical.example"}
+            const overrides = {smtpPassword: "new-password", smtpUser: "new-user"}
             const firstEdits = await Promise.all([patch(initial.revision, overrides), patch(initial.revision, overrides)])
             expect(firstEdits.map(({status}) => status).sort()).toEqual([200, 409])
             const updated = firstEdits.find(({ok}) => ok)!
@@ -299,23 +299,23 @@ describe("application settings", () => {
                     mode: "upsert",
                     secrets: [
                         {secretKey: "smtp_password", secretValue: "new-password"},
-                        {secretKey: "smtp_port", secretValue: "587"},
-                        {secretKey: "smtp_host", secretValue: "smtp.infisical.example"}
+                        {secretKey: "smtp_user", secretValue: "new-user"}
                     ]
                 }
             ])
             expect((await readRuntimeSettings()).values).toEqual(overrides)
             const audit = await db.collection("adminAudit").findOne({action: "settings.update", status: "succeeded"})
-            expect(audit?.details).toEqual({fields: ["smtpPassword", "smtpPort", "smtpHost"]})
+            expect(audit?.details).toEqual({fields: ["smtpPassword", "smtpUser"]})
             expect(audit?.actor).toBe("igor@example.test")
             expect(JSON.stringify(audit)).not.toContain("new-password")
 
             secrets.set("smtp_user", "infisical-user")
             secrets.set("security_tokenEncryptionKey", "not-reloaded")
             expect(mergeRuntimeSettings((await readRuntimeSettings()).values)).toMatchObject({
-                smtpHost: "smtp.infisical.example",
-                smtpPort: 587,
-                smtpPassword: "new-password",
+                smtpHost: "smtp.mx.cloudflare.net",
+                smtpPort: 465,
+                // PLS_smtp_password is set in the environment, which takes precedence over the stored password.
+                smtpPassword: "deployment-password",
                 smtpUser: "infisical-user",
                 tokenEncryptionKey: "settings-test-key"
             })
@@ -328,7 +328,7 @@ describe("application settings", () => {
             expect(getServerConfig().smtpPassword).toBe("deployment-password")
 
             secrets.delete("smtp_host")
-            expect(mergeRuntimeSettings((await readRuntimeSettings()).values).smtpHost).toBe("smtp.deployment.example")
+            expect(mergeRuntimeSettings((await readRuntimeSettings()).values).smtpHost).toBe("smtp.mx.cloudflare.net")
         } finally {
             await db.dropDatabase()
             await client.close()

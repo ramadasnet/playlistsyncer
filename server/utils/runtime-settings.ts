@@ -94,8 +94,14 @@ function runtimeDefaults() {
     return getEnvironmentConfig(process.env, false)
 }
 
-export function mergeRuntimeSettings(values: Settings, environment = runtimeDefaults()) {
-    const merged = {...environment, ...values}
+function fileDefaults() {
+    return getEnvironmentConfig({NODE_ENV: process.env.NODE_ENV}, false)
+}
+
+// Environment variables take precedence over Infisical, so stored values apply only to fields the environment leaves at the settings file default.
+export function mergeRuntimeSettings(values: Settings, environment = runtimeDefaults(), files = fileDefaults()) {
+    const fromEnvironment = Object.fromEntries(Object.entries(environment).filter(([field, value]) => String(value) !== String(files[field as keyof typeof files])))
+    const merged = {...files, ...values, ...fromEnvironment}
     try {
         const config = parseServerConfig(merged)
         if (process.env.NODE_ENV === "production" && !isPublicAppOrigin(config.appUrl)) throw new InvalidRuntimeSettings(["appUrl"])
