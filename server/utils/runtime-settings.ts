@@ -1,6 +1,6 @@
 import {createHmac} from "node:crypto"
 import {z} from "zod"
-import {getEnvironmentConfig, isPublicAppOrigin, parseServerConfig, serverConfigKeys} from "./config"
+import {cloudflareSmtpHost, cloudflareSmtpUser, getEnvironmentConfig, isPublicAppOrigin, parseServerConfig, serverConfigKeys} from "./config"
 import {infisicalFallback, readInfisicalSecrets, runtimeInfisicalConnection, saveInfisicalSecrets} from "./infisical"
 
 export const settingGroups = [
@@ -136,6 +136,11 @@ export function updateRuntimeSettings({revision, changes}: SettingsUpdate) {
         const previous = mergeValidRuntimeSettings(current.values).config
         const next = mergeRuntimeSettings({...current.values, ...changes})
         if ((next.smtpHost !== previous.smtpHost || next.smtpPort !== previous.smtpPort) && next.smtpUser && next.smtpPassword && next.smtpPassword === previous.smtpPassword) {
+            throw new InvalidRuntimeSettings(["smtpPassword"])
+        }
+        // CLOUDFLARE_API_TOKEN authenticates only the default Cloudflare profile, so leaving it for another relay without a password would silently send mail unauthenticated.
+        const usesCloudflareToken = (config: typeof next) => config.smtpHost === cloudflareSmtpHost && config.smtpUser === cloudflareSmtpUser && !config.smtpPassword && Boolean(config.cloudflareApiToken)
+        if (usesCloudflareToken(previous) && !usesCloudflareToken(next) && next.smtpUser && !next.smtpPassword) {
             throw new InvalidRuntimeSettings(["smtpPassword"])
         }
         await saveInfisicalSecrets(Object.fromEntries(entries.map(([name, value]) => [serverConfigKeys[name], value])), connection)

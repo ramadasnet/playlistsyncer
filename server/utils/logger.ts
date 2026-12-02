@@ -24,6 +24,7 @@ const maskedFields = new Set(
         "schedulerSecret",
         "smtpPassword",
         "cloudflareApiToken",
+        "cloudflare_api_token",
         "emailVerificationTokenHash",
         "confirmationToken"
     ].map((field) => field.toLowerCase())
