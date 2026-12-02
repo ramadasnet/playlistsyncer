@@ -80,7 +80,7 @@
         "tokenEncryptionKey": ""
     },
     "smtp": {
-        "from": "",
+        "from": "info@playlistsyncer.com",
         "host": "smtp.mx.cloudflare.net",
         "password": "",
         // 465 uses implicit TLS; other ports require STARTTLS.
