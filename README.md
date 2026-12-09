@@ -127,7 +127,7 @@ Secrets will be masked automatically, except for `DEBUG` which might contain the
 
 ## Settings
 
-Settings are loaded with SetMeUp. `settings.json` holds the production defaults (no credentials or other secrets), and `settings.development.json` only the overrides for local development; `settings.<NODE_ENV>.json` is loaded over `settings.json`. Any setting can be overridden by an environment variable named `PLS_` plus its path in `settings.json`, with `_` between levels: `smtp.password` is `PLS_smtp_password`, `admin.google.clientId` is `PLS_admin_google_clientId`. Infisical secrets use the same path without the prefix (`smtp_password`), as SetMeUp maps them. Precedence: environment variables, then Infisical, then the settings files. An empty variable is ignored, so the settings files keep providing that default. List settings take comma-separated values in a variable. `CLOUDFLARE_API_TOKEN` is the one shared variable without the prefix.
+Settings are loaded with SetMeUp. `settings.json` holds the production defaults (no credentials or other secrets), and `settings.development.json` only the overrides for local development; `settings.<NODE_ENV>.json` is loaded over `settings.json`. Any setting can be overridden by an environment variable named `PLS_` plus its path in `settings.json`, with `_` between levels: `smtp.password` is `PLS_smtp_password`, `admin.google.clientId` is `PLS_admin_google_clientId`. Infisical secrets use the same path, with or without the prefix (`smtp_password` or `PLS_smtp_password`); when both exist, the unprefixed secret wins. Precedence: environment variables, then Infisical, then the settings files. An empty variable is ignored, so the settings files keep providing that default. List settings take comma-separated values in a variable. `CLOUDFLARE_API_TOKEN` is the one shared variable without the prefix.
 
 ## Environment variables
 
@@ -357,7 +357,7 @@ To deploy updates, pull the changes, build the image again, then remove and run 
 
 ### Secrets from Infisical
 
-Instead of putting every secret in `.env`, the processes can load them from Infisical when they start. Create a machine identity with Universal Auth and read access to the project environment, then set only `PLS_infisical_clientId`, `PLS_infisical_clientSecret` and `PLS_infisical_projectId` (plus `PLS_infisical_environment` if it is not `prod`) in `.env`. Store the other variables in Infisical with the same names.
+Instead of putting every secret in `.env`, the processes can load them from Infisical when they start. Create a machine identity with Universal Auth and read access to the project environment, then set only `PLS_infisical_clientId`, `PLS_infisical_clientSecret` and `PLS_infisical_projectId` (plus `PLS_infisical_environment` if it is not `prod`) in `.env`. Store the other settings in Infisical as their path with `_` between levels, with or without the `PLS_` prefix (`smtp_password` or `PLS_smtp_password`); when both names exist, the unprefixed secret wins.
 
 | Variable                     | Description                                                                                    | Default when unset                            |
 | ---------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------- |
