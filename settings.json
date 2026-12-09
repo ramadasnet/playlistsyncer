@@ -53,7 +53,7 @@
     },
     "infisical": {
         // Universal Auth machine identity, set with PLS_infisical_* variables. Leave clientId empty to skip Infisical.
-        // Secrets are setting paths with _ and no prefix (smtp_password) and are only loaded on startup.
+        // Secrets are setting paths with _ and an optional PLS_ prefix (smtp_password or PLS_smtp_password, unprefixed wins). Loaded on startup; the Admin settings editor also reads them at runtime.
         "clientId": "",
         "clientSecret": "",
         "environment": "prod",

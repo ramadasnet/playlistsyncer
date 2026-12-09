@@ -1,5 +1,6 @@
 // Load and save Infisical secrets with SetMeUp's built-in Infisical support. Secret names are setting paths
-// with _ between levels and no prefix (smtp_password is smtp.password), as SetMeUp maps them.
+// with _ between levels (smtp_password is smtp.password), as SetMeUp maps them. The PLS_ prefix is optional
+// (PLS_smtp_password also loads as smtp.password); when both names exist, the unprefixed secret wins.
 import setmeup from "setmeup"
 import {readSetting, useInfisicalSettings, type SettingsTree} from "./settings"
 
@@ -29,12 +30,32 @@ export function runtimeInfisicalConnection() {
     return state[connectionKey] ?? infisicalConnection(process.env)
 }
 
+const isTree = (value: unknown): value is SettingsTree => Boolean(value) && typeof value === "object" && !Array.isArray(value)
+
+// Fill the settings missing from target with those from source, recursively; existing values are kept.
+function fillMissing(target: SettingsTree, source: SettingsTree): SettingsTree {
+    for (const [key, value] of Object.entries(source)) {
+        const current = target[key]
+        if (current === undefined) target[key] = value
+        else if (isTree(current) && isTree(value)) fillMissing(current, value)
+    }
+    return target
+}
+
+// SetMeUp maps PLS_smtp_password to PLS.smtp.password, so fold that branch into the unprefixed settings.
+export function withoutPrefix(secrets: SettingsTree): SettingsTree {
+    const {PLS: prefixed, ...settings} = secrets
+    return isTree(prefixed) ? fillMissing(settings, prefixed) : secrets
+}
+
 export async function readInfisicalSecrets(connection: Connection): Promise<SettingsTree> {
+    let secrets: SettingsTree | null
     try {
-        return (await setmeup.newInstance().loadFromInfisical({...connection, rawValues: true})) ?? {}
+        secrets = await setmeup.newInstance().loadFromInfisical({...connection, rawValues: true})
     } catch {
         throw new Error("Could not load Infisical secrets")
     }
+    return withoutPrefix(secrets ?? {})
 }
 
 export async function saveInfisicalSecrets(values: SettingsTree, connection: Connection) {

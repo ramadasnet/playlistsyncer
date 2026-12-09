@@ -68,6 +68,30 @@ describe("Infisical secrets", () => {
         expect(new Headers(secretsInit?.headers).get("Authorization")).toBe("Bearer access-token")
     })
 
+    test("loads secrets with or without the PLS_ prefix, preferring the unprefixed name", async () => {
+        fetchSpy.mockResolvedValueOnce(Response.json({accessToken: "access-token"})).mockResolvedValueOnce(
+            Response.json({
+                secrets: [
+                    secret("PLS_smtp_password", "prefixed"),
+                    secret("smtp_host", "smtp.example.com"),
+                    secret("PLS_security_sessionSecret", "prefixed-session"),
+                    secret("security_sessionSecret", "unprefixed-session"),
+                    secret("PLS_admin_google_clientId", "prefixed-client"),
+                    secret("PLS_infisical_secretPath", "/unexpected")
+                ],
+                imports: []
+            })
+        )
+
+        const loaded = await preloadInfisicalSecrets({...settings})
+
+        expect(loaded).toEqual({
+            smtp: {host: "smtp.example.com", password: "prefixed"},
+            security: {sessionSecret: "unprefixed-session"},
+            admin: {google: {clientId: "prefixed-client"}}
+        })
+    })
+
     test("fails when Infisical rejects the request", async () => {
         fetchSpy.mockResolvedValueOnce(new Response("Invalid credentials", {status: 401}))
 
