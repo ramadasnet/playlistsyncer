@@ -7,7 +7,7 @@ export default defineNuxtRouteMiddleware((to) => {
     if (auth.user.email || auth.user.tempEmail) {
         return
     }
-    if (to.path === "/account" || to.path === "/confirm-email" || to.path === "/support" || to.path === "/impressum") {
+    if (to.path === "/account" || to.path === "/confirm-email" || to.path === "/help" || to.path === "/impressum") {
         return
     }
     return navigateTo("/account")

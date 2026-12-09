@@ -9,7 +9,7 @@
                 <p><strong>PlaylistSyncer</strong> · Your playlists, no matter where you go</p>
                 <nav aria-label="Footer navigation">
                     <NuxtLink to="/features">Features</NuxtLink>
-                    <NuxtLink to="/support">Support</NuxtLink>
+                    <NuxtLink to="/help">Help</NuxtLink>
                     <NuxtLink to="/terms">Terms</NuxtLink>
                     <NuxtLink v-if="showImpressum" to="/impressum">Impressum</NuxtLink>
                     <a class="footer-github" href="https://github.com/ramadasnet/playlistsyncer" target="_blank" rel="noopener noreferrer" aria-label="PlaylistSyncer on GitHub">

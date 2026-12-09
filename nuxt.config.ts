@@ -44,6 +44,7 @@ export default defineNuxtConfig({
         preset: "bun",
         sourceMap: false
     },
+    routeRules: {"/support": {redirect: {to: "/help", statusCode: 301}}},
     runtimeConfig: {
         public: {
             appName: String(readSetting("app.name") || "PlaylistSyncer"),

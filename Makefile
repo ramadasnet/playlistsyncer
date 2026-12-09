@@ -59,7 +59,7 @@ pm2-logs:
 # Update dependencies (within their semver ranges) and set new version
 update:
 	bun update
-	npm pkg set version=$(shell date '+%y.%-V%u.1%H%M')
+	npm pkg set version=$(shell date '+%g %V %u %H %M' | awk '{print $$1"."($$2+0)$$3"."($$4*100+$$5)}')
 	bun run check
 
 .PHONY: clean install build check test format db dev jobs admin pm2-deploy pm2-start pm2-stop pm2-logs update

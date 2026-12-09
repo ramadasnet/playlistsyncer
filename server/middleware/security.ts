@@ -20,7 +20,7 @@ export function contentSecurityPolicy(): string {
         "img-src 'self' data: blob: https:",
         "font-src 'self' data: https://fonts.gstatic.com",
         process.env.NODE_ENV === "production" ? "connect-src 'self' https://api.music.apple.com" : "connect-src 'self' ws: https://api.music.apple.com",
-        // The support page embeds the ChatLab assistant in an iframe, which falls back to default-src without this allowlist.
+        // The help page embeds the ChatLab assistant in an iframe, which falls back to default-src without this allowlist.
         "frame-src 'self' https://api.chatlab.com https://authorize.music.apple.com",
         "object-src 'none'",
         "base-uri 'self'",
