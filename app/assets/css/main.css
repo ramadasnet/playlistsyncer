@@ -274,6 +274,9 @@ main {
 .provider-apple {
     color: #c4162f;
 }
+.provider-lastfm {
+    color: #ba0000;
+}
 
 .hero {
     position: relative;

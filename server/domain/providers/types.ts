@@ -45,6 +45,8 @@ export interface ProviderAdapter {
     provider: Provider
     // The provider API can add tracks to a playlist but not remove them, so removals stay in place.
     appendOnly?: boolean
+    // The provider stores membership, not multiple occurrences of the same recording.
+    uniqueTracks?: boolean
     // writableOnly limits the list to playlists the account can update. Source listings omit it.
     listPlaylists(account: ProviderAccountDocument, options?: {writableOnly?: boolean}): Promise<ProviderPlaylist[]>
     createPlaylist(account: ProviderAccountDocument, name: string, description?: string): Promise<ProviderPlaylist>

@@ -70,6 +70,15 @@ function track(title: string, itemId = title): ProviderTrack {
 }
 
 describe("three-way playlist reconciliation", () => {
+    test("a loved-track set preserves duplicate copies until membership changes", () => {
+        const original = track("Loved")
+        const duplicate = track("Loved", "duplicate")
+        expect(reconcileThreeWay([original], [original, duplicate], [original], true).desired[0]?.count).toBe(2)
+        expect(reconcileThreeWay([original], [original], [original], true).desired[0]?.count).toBe(1)
+        expect(reconcileThreeWay([original], [original, duplicate], [], true)).toEqual({desired: [], conflicts: []})
+        expect(reconcileThreeWay([original], [], [original, duplicate], true)).toEqual({desired: [], conflicts: []})
+    })
+
     test("propagates an addition made on either side", () => {
         const original = track("Original")
         const added = track("Added")

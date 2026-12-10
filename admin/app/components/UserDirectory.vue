@@ -97,7 +97,7 @@ async function remove() {
         </div>
         <select v-model="provider" aria-label="Filter music provider">
             <option value="">All music providers</option>
-            <option v-for="name in ['spotify', 'tidal', 'youtube', 'soundcloud', 'apple', 'amazon']" :key="name" :value="name">{{ name }}</option>
+            <option v-for="name in ['spotify', 'tidal', 'youtube', 'soundcloud', 'apple', 'lastfm', 'amazon']" :key="name" :value="name">{{ name === "lastfm" ? "Last.fm" : name }}</option>
         </select>
     </form>
     <p v-if="status === 'pending'" class="muted" role="status">Loading accounts...</p>

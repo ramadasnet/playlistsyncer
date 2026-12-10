@@ -132,8 +132,8 @@ export function reconcileOneWay(source: ProviderTrack[]): ReconciliationResult {
     }
 }
 
-// Merge source and destination changes against their shared baseline.
-export function reconcileThreeWay(baseline: ProviderTrack[], source: ProviderTrack[], destination: ProviderTrack[]): ReconciliationResult {
+// Merge changes against the shared baseline. With a set on one side, only presence changes propagate.
+export function reconcileThreeWay(baseline: ProviderTrack[], source: ProviderTrack[], destination: ProviderTrack[], membershipOnly = false): ReconciliationResult {
     const baselineCounts = counts(baseline)
     const sourceCounts = counts(source)
     const destinationCounts = counts(destination)
@@ -142,9 +142,12 @@ export function reconcileThreeWay(baseline: ProviderTrack[], source: ProviderTra
     const conflicts: string[] = []
 
     for (const key of keys) {
-        const baselineCount = baselineCounts.get(key)?.count || 0
-        const sourceCount = sourceCounts.get(key)?.count || 0
-        const destinationCount = destinationCounts.get(key)?.count || 0
+        const baselineOccurrences = baselineCounts.get(key)?.count || 0
+        const baselineCount = membershipOnly ? Math.min(1, baselineOccurrences) : baselineOccurrences
+        const sourceOccurrences = sourceCounts.get(key)?.count || 0
+        const destinationOccurrences = destinationCounts.get(key)?.count || 0
+        const sourceCount = membershipOnly ? Math.min(1, sourceOccurrences) : sourceOccurrences
+        const destinationCount = membershipOnly ? Math.min(1, destinationOccurrences) : destinationOccurrences
         const sourceChanged = sourceCount !== baselineCount
         const destinationChanged = destinationCount !== baselineCount
         let count = baselineCount
@@ -162,7 +165,7 @@ export function reconcileThreeWay(baseline: ProviderTrack[], source: ProviderTra
 
         const reference = sourceCounts.get(key)?.reference || destinationCounts.get(key)?.reference || baselineCounts.get(key)?.reference
         if (count > 0 && reference) {
-            desired.push({key, count, reference})
+            desired.push({key, count: membershipOnly ? Math.max(sourceOccurrences, destinationOccurrences) : count, reference})
         }
     }
     return {desired, conflicts}

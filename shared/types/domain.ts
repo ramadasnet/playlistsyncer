@@ -3,12 +3,13 @@ import type {ObjectId} from "mongodb"
 import type {ReverseSyncRequest, SyncFailureReason} from "../reverse-sync"
 
 // Providers recognized by the application and their feature flags.
-export const providers = ["spotify", "tidal", "youtube", "soundcloud", "apple", "amazon"] as const
+export const providers = ["spotify", "tidal", "youtube", "soundcloud", "apple", "lastfm", "amazon"] as const
 
 export type Provider = (typeof providers)[number]
 
 export interface ProviderFlags {
     disabled?: boolean
+    virtualPlaylistId?: string
 }
 
 export const providerFlags: Record<Provider, ProviderFlags> = {
@@ -17,6 +18,7 @@ export const providerFlags: Record<Provider, ProviderFlags> = {
     youtube: {},
     soundcloud: {},
     apple: {},
+    lastfm: {virtualPlaylistId: "loved-tracks"},
     amazon: {disabled: true}
 }
 
@@ -26,6 +28,7 @@ export const providerDisplayNames: Record<Provider, string> = {
     youtube: "YouTube Music",
     soundcloud: "SoundCloud",
     apple: "Apple Music",
+    lastfm: "Last.fm",
     amazon: "Amazon Music"
 }
 

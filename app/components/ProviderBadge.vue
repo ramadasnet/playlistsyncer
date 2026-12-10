@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {Apple, Cloud, Music2, Play, Radio, Waves} from "lucide-vue-next"
+import {Apple, Cloud, Heart, Music2, Play, Radio, Waves} from "lucide-vue-next"
 import {providerDisplayNames, type Provider} from "~~/shared/types/domain"
 
 defineProps<{provider: Provider; label?: string}>()
@@ -12,6 +12,7 @@ defineProps<{provider: Provider; label?: string}>()
         <Play v-else-if="provider === 'youtube'" :size="17" fill="currentColor" />
         <Cloud v-else-if="provider === 'soundcloud'" :size="17" />
         <Apple v-else-if="provider === 'apple'" :size="17" />
+        <Heart v-else-if="provider === 'lastfm'" :size="17" />
         <Waves v-else :size="17" />
         {{ label || providerDisplayNames[provider] }}
     </span>

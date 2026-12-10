@@ -3,7 +3,7 @@ import {AlertTriangle, ArrowLeftRight, ArrowRight, CirclePause, ListMusic, Loade
 import type {ConnectedAccount, PlaylistSummary, SyncTaskSummary} from "~/types/api"
 import {formatSyncProgressMessage} from "~~/shared/sync-progress"
 import {isAwaitingFirstSync, isSyncInProgress, syncTaskBusyMessage} from "~~/shared/sync-task-activity"
-import {accountSyncConflictMessage, accountSyncsBlockingAllPairs, allPairsBlockedMessage, findAccountSyncBetweenProviders, type Provider, type SyncTaskDirection} from "~~/shared/types/domain"
+import {accountSyncConflictMessage, accountSyncsBlockingAllPairs, allPairsBlockedMessage, findAccountSyncBetweenProviders, providerFlags, type Provider, type SyncTaskDirection} from "~~/shared/types/domain"
 
 definePageMeta({middleware: "auth"})
 usePageSeo({title: "My Sync Tasks", robots: "noindex"})
@@ -68,6 +68,7 @@ const createDestinationPlaylist = computed(() => destinationPlaylistId.value ===
 const oneWayLabels = computed(() => effectiveDirection.value === "one-way")
 const selectedSourceProvider = computed(() => accountProvider(sourceAccountId.value))
 const selectedDestinationProvider = computed(() => accountProvider(destinationAccountId.value))
+const destinationVirtualPlaylist = computed(() => selectedDestinationProvider.value && providerFlags[selectedDestinationProvider.value].virtualPlaylistId)
 // Apple Music lets apps add songs but not remove them, which changes what a sync can do on that side.
 const writesToAppleMusic = computed(() => selectedDestinationProvider.value === "apple" || (effectiveDirection.value === "two-way" && selectedSourceProvider.value === "apple"))
 const appleMusicRemovalNote = "Apple Music does not let apps remove songs, so songs removed on the other side stay in Apple Music until you remove them there."
@@ -78,7 +79,13 @@ const conflictingFullSync = computed(() => {
     return findAccountSyncBetweenProviders(taskProviderPairs.value, sourceProvider, destinationProvider)
 })
 const fullSyncConflictMessage = computed(() => (conflictingFullSync.value ? accountSyncConflictMessage(conflictingFullSync.value) : ""))
-const canSubmit = computed(() => !conflictingFullSync.value && !!sourceAccountId.value && !!destinationAccountId.value && (syncAllPlaylists.value || (!!sourcePlaylist.value && (!!destinationPlaylist.value || createDestinationPlaylist.value))))
+const canSubmit = computed(
+    () =>
+        !conflictingFullSync.value &&
+        !!sourceAccountId.value &&
+        !!destinationAccountId.value &&
+        (syncAllPlaylists.value ? !destinationVirtualPlaylist.value : !!sourcePlaylist.value && (!!destinationPlaylist.value || (createDestinationPlaylist.value && !destinationVirtualPlaylist.value)))
+)
 
 function accountProvider(accountId: string): Provider | undefined {
     return allAccounts.value.find((account) => account.id === String(accountId))?.provider
@@ -90,7 +97,7 @@ function playlistLabel(playlist: PlaylistSummary) {
 
 function selectMatchingDestination() {
     if (!sourcePlaylist.value || !destinationAccountId.value) return
-    destinationPlaylistId.value = destinationPlaylists.value.find((playlist) => playlist.name === sourcePlaylist.value?.name)?.id || ""
+    destinationPlaylistId.value = destinationPlaylists.value.find((playlist) => (destinationVirtualPlaylist.value ? playlist.id === destinationVirtualPlaylist.value : playlist.name === sourcePlaylist.value?.name))?.id || ""
 }
 
 async function openCreate() {
@@ -328,7 +335,7 @@ onUnmounted(() => {
                     ><span>{{ oneWayLabels ? "Master playlist" : "Source playlist" }}</span
                     ><select v-model="sourcePlaylistId" :disabled="!sourceAccountId || loadingPlaylists">
                         <option value="">Choose playlist</option>
-                        <option :value="allPlaylistsId">ALL Playlists</option>
+                        <option :value="allPlaylistsId" :disabled="!!destinationVirtualPlaylist">ALL Playlists</option>
                         <option v-for="playlist in sourcePlaylists" :key="playlist.id" :value="playlist.id">{{ playlistLabel(playlist) }}</option>
                     </select></label
                 >
@@ -340,7 +347,9 @@ onUnmounted(() => {
                     ><span>{{ oneWayLabels ? "Mirror account" : "Destination account" }}</span
                     ><select v-model="destinationAccountId">
                         <option value="">Choose account</option>
-                        <option v-for="account in accounts.filter((item) => item.id !== sourceAccountId)" :key="account.id" :value="account.id">{{ account.provider }} · {{ account.displayName }}</option>
+                        <option v-for="account in accounts.filter((item) => item.id !== sourceAccountId)" :key="account.id" :value="account.id" :disabled="syncAllPlaylists && !!providerFlags[account.provider].virtualPlaylistId">
+                            {{ account.provider }} · {{ account.displayName }}
+                        </option>
                     </select></label
                 >
                 <label
@@ -348,7 +357,7 @@ onUnmounted(() => {
                     ><select v-model="destinationPlaylistId" :disabled="!destinationAccountId || loadingPlaylists || syncAllPlaylists">
                         <option v-if="syncAllPlaylists" value="">Auto</option>
                         <option value="">Choose playlist</option>
-                        <option v-if="sourcePlaylist" :value="createPlaylistId">Create new playlist: {{ sourcePlaylist.name }}</option>
+                        <option v-if="sourcePlaylist && !destinationVirtualPlaylist" :value="createPlaylistId">Create new playlist: {{ sourcePlaylist.name }}</option>
                         <option v-for="playlist in destinationPlaylists" :key="playlist.id" :value="playlist.id">{{ playlistLabel(playlist) }}</option>
                     </select></label
                 >

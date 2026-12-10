@@ -1,6 +1,6 @@
 # PlaylistSyncer — agent briefing
 
-Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundCloud, Apple Music, Amazon). One repo ships three processes: user site, admin site, and scheduled-jobs worker.
+Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundCloud, Apple Music, Last.fm, Amazon). One repo ships three processes: user site, admin site, and scheduled-jobs worker.
 
 ## Stack
 
@@ -34,6 +34,7 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 
 - `PLS_app_safeMode=true` blocks all writes to music providers and logs what would change
 - Spotify OAuth uses `PLS_spotify_clientId` and `PLS_spotify_clientSecret`.
+- Last.fm uses its web authorization flow instead of OAuth. Loved Tracks is a single virtual playlist with set membership.
 - Creem PRO payments are optional. Configure the API key, yearly recurring product ID, and webhook signing secret together; add the one-time product ID to offer lifetime PRO. See [Subscriptions](README.md#subscriptions-creem).
 - Firestore-with-Mongo-compat URIs need `loadBalanced=true&tls=true&retryWrites=false` (+`authMechanism=MONGODB-OIDC` on GCP) — see `.env.example`
 - Keep `PLS_app_shutdownTimeoutSeconds` below PM2 `kill_timeout` (10 s) or in-flight syncs get marked failed

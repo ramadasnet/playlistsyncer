@@ -6,7 +6,7 @@ An open-source service that allows users to sync their playlists among multiple 
 - One-way sync: one provider acts as the master, and the playlist on the other provider is a mirror of the master.
 - Full sync: all playlists from one provider are synced to the other provider.
 - Automatic sync: background jobs will sync the playlists automatically every few hours / days, depending on settings.
-  Supported providers: Spotify, YouTube Music, TIDAL, SoundCloud, and Apple Music.
+  Supported providers: Spotify, YouTube Music, TIDAL, SoundCloud, Apple Music, and Last.fm.
 
 ## Stack
 
@@ -236,6 +236,14 @@ ${PLS_app_url}/api/auth/soundcloud/callback
 SoundCloud's authorization-code flow does not use OAuth scopes. The app sends PKCE (`S256`) and exchanges the code with the client id, client secret, and code verifier. `/me` does not include an email address, so a first login continues on the account page until an email is added and confirmed.
 
 Created playlists are private. SoundCloud updates playlist membership by replacing the full track list (track URNs), not by adding or removing individual items. Replacements of one playlist run one at a time in this process. A queued removal still deletes the track from the earlier read after another write changes its position, and only as many copies as that read asked to remove. A replacement is refused when an entry has no track URN so that entry is not deleted. Tracks that SoundCloud rejects with `422` cannot be added. SoundCloud does not publish an aggregate request cap for these playlist calls; `PLS_soundcloud_maxRequestsPerMinute` still paces this app (default 60). Their published limit applies to play streams, which PlaylistSyncer does not request.
+
+### Last.fm
+
+Register a [Last.fm API account](https://www.last.fm/api/account/create) with the callback `https://playlistsyncer.com/api/auth/lastfm/callback` (replace the origin with your public `PLS_app_url`). Set `PLS_lastfm_apiKey` and `PLS_lastfm_sharedSecret`, or use the equivalent fields in Admin or Infisical (`lastfm_apiKey` and `lastfm_sharedSecret`, with optional `PLS_` prefixes). Last.fm does not supply an email address, so new users confirm one under Account. Revoking access in Last.fm requires reconnecting the account here.
+
+Last.fm exposes one virtual playlist called **Loved Tracks**. It supports adding and removing tracks (love and unlove) but not creating, renaming, deleting, or reordering playlists. It can be the source of a full-account sync, but not the destination. In a playlist sync, use one-way or two-way sync with the existing Loved Tracks playlist. A one-way sync into Last.fm replaces existing loves with the matched source tracks. Matching uses artist and title; loved tracks are stored once per song. In two-way sync, removing one of several copies on the other service does not unlove the song while another copy remains.
+
+`PLS_lastfm_maxRequestsPerMinute` sets shared request pacing (default `60`; `0` disables pacing). Last.fm asks commercial users to [contact them about API use](https://www.last.fm/api/intro).
 
 ### Apple Music
 

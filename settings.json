@@ -84,6 +84,11 @@
         "sessionSecret": "",
         "tokenEncryptionKey": ""
     },
+    "lastfm": {
+        "apiKey": "",
+        "sharedSecret": "",
+        "maxRequestsPerMinute": 60
+    },
     "smtp": {
         "from": "info@playlistsyncer.com",
         "host": "smtp.mx.cloudflare.net",

@@ -16,6 +16,12 @@ const fullyConfigured = parseServerConfig({
 })
 
 describe("provider availability", () => {
+    test("Last.fm requires both its API key and shared secret", () => {
+        expect(isProviderEnabled("lastfm", parseServerConfig({lastfmApiKey: "lastfm-key"}))).toBe(false)
+        expect(isProviderEnabled("lastfm", parseServerConfig({lastfmSharedSecret: "lastfm-secret"}))).toBe(false)
+        expect(isProviderEnabled("lastfm", parseServerConfig({lastfmApiKey: "lastfm-key", lastfmSharedSecret: "lastfm-secret"}))).toBe(true)
+    })
+
     test("requires both OAuth client ID and secret", () => {
         expect(isProviderEnabled("spotify", parseServerConfig({}))).toBe(false)
         expect(isProviderEnabled("spotify", parseServerConfig({spotifyClientId: "spotify-id"}))).toBe(false)

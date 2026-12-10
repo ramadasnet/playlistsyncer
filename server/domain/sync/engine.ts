@@ -5,6 +5,7 @@ import {clearInterval, setInterval} from "node:timers"
 import {ObjectId} from "mongodb"
 import {
     providerDisplayNames,
+    providerFlags,
     type AccountSnapshotPlaylist,
     type CanonicalTrack,
     type PlaylistMapping,
@@ -295,6 +296,7 @@ async function applyDesired(
     // An unavailable entry with no snapshot identity is not a song we can reconcile, so it is not removed.
     current = withoutUnknownUnavailable(current)
     const currentByKey = countTracks(current)
+    if (adapter.uniqueTracks) desired = desired.map((track) => ({...track, count: 1}))
     const desiredByKey = new Map(desired.map((track) => [track.key, track]))
     const removedTracks: ProviderTrack[] = []
     const additions: PlannedAddition[] = []
@@ -549,6 +551,7 @@ async function executePlaylist(task: SyncTaskDocument, recordChanges: RecordTrac
     const sourceAccount = await loadAccount(task.source.providerAccountId, task.userId)
     const destinationAccount = await loadAccount(task.destination.providerAccountId, task.userId)
     const destinationAdapter = getProviderAdapter(destinationAccount.provider)
+    const membershipOnly = destinationAdapter.uniqueTracks || getProviderAdapter(sourceAccount.provider).uniqueTracks
     await assertPlaylistsNotOwnedElsewhere(task, sourceAccount, destinationAccount)
     const [sourceRead, destinationRead, snapshot] = await Promise.all([readPlaylistItems(sourceAccount, task.source.playlistId), readPlaylistItems(destinationAccount, task.destination.playlistId), db.syncSnapshots.findOne({taskId: task._id!})])
     const [sourceItems, destinationItems] = playlistItemsOrThrow(sourceAccount, sourceRead, destinationAccount, destinationRead)
@@ -576,12 +579,12 @@ async function executePlaylist(task: SyncTaskDocument, recordChanges: RecordTrac
             const [source, destination] = alignRecordingKeys(withoutUnknownUnavailable(sourceItems), withoutUnknownUnavailable(destinationItems))
             identitySource = source
             pairedDestination = pairMatchingTracks(source, destination)
-            const reconciliation = reconcileThreeWay(commonTracks(source, pairedDestination), source, pairedDestination)
+            const reconciliation = reconcileThreeWay(commonTracks(source, pairedDestination), source, pairedDestination, membershipOnly)
             conflicts = reconciliation.conflicts
             destinationResult = await applyDesired(destinationAccount, task.destination.playlistId, pairedDestination, reconciliation.desired, recordChanges, task.destination.name, toDestination)
             sourceResult = await applyDesired(sourceAccount, task.source.playlistId, source, reconciliation.desired, recordChanges, task.source.name, toSource)
-        } else if (destinationAdapter.appendOnly) {
-            // The target cannot be cleared, so its tracks are paired with the source and only the missing ones are added.
+        } else if (destinationAdapter.appendOnly || destinationAdapter.uniqueTracks) {
+            // Pair existing tracks before applying membership to targets that can't or needn't be cleared.
             const [source, destination] = alignRecordingKeys(withoutUnknownUnavailable(sourceItems), withoutUnknownUnavailable(destinationItems))
             identitySource = source
             pairedDestination = pairMatchingTracks(source, destination)
@@ -634,7 +637,7 @@ async function executePlaylist(task: SyncTaskDocument, recordChanges: RecordTrac
             destinationResult = await applyDesired(destinationAccount, task.destination.playlistId, pairedDestination, desired, recordChanges, task.destination.name, toDestination)
         } else {
             const baseline = commonTracks(snapshot.sourceItems.map(fromCanonical), snapshot.destinationItems.map(fromCanonical))
-            const reconciliation = reconcileThreeWay(baseline, aliasedSource, pairedDestination)
+            const reconciliation = reconcileThreeWay(baseline, aliasedSource, pairedDestination, membershipOnly)
             conflicts = reconciliation.conflicts
             if (conflicts.length) {
                 logger.warn("Sync.reconcile", `Task ${task._id!.toHexString()}`, `Conflicts ${conflicts.length}`)
@@ -780,6 +783,9 @@ function errorMessage(error: unknown): string {
 async function executeAccount(task: SyncTaskDocument, recordChanges: RecordTrackChanges, reportProgress: ReportProgress): Promise<SyncResult> {
     const sourceAccount = await loadAccount(task.source.providerAccountId, task.userId)
     const destinationAccount = await loadAccount(task.destination.providerAccountId, task.userId)
+    if (providerFlags[destinationAccount.provider].virtualPlaylistId) {
+        throw createError({statusCode: 400, statusMessage: `${providerDisplayNames[destinationAccount.provider]} cannot be the destination of a full-account sync`})
+    }
     const sourceAdapter = getProviderAdapter(sourceAccount.provider)
     const destinationAdapter = getProviderAdapter(destinationAccount.provider)
     const [sourcePlaylists, destinationPlaylists, snapshots, writtenElsewhere] = await Promise.all([

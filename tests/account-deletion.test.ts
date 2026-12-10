@@ -395,6 +395,33 @@ describe.skipIf(!mongoUri)("disconnecting providers and deleting accounts agains
         expect(await db.users.countDocuments({_id: userId})).toBe(1)
     })
 
+    test("cannot create a Last.fm playlist or use Loved Tracks as a full-sync destination", async () => {
+        const userId = await createUser()
+        const spotify = await connect(userId, "spotify")
+        const lastfm = await connect(userId, "lastfm")
+        const token = randomBytes(32).toString("base64url")
+        const db = await collections()
+        const now = new Date()
+        await db.sessions.insertOne({userId, tokenHash: hashOpaqueToken(token), createdAt: now, expiresAt: new Date(now.getTime() + 60_000)})
+        const request = new IncomingMessage(new Socket())
+        request.headers.cookie = `ps_session=${token}`
+        const event = createEvent(request, new ServerResponse(request))
+        const {default: createTask} = await import("../server/api/tasks/index.post")
+        const source = {accountId: spotify.toHexString(), playlistId: "spotify-playlist", name: "Source"}
+        const destination = {accountId: lastfm.toHexString(), playlistId: "loved-tracks", name: "Loved Tracks"}
+        try {
+            taskRequestBody = {mode: "account", source, destination}
+            await expect(createTask(event)).rejects.toMatchObject({statusCode: 400, statusMessage: expect.stringContaining("cannot create playlists")})
+            taskRequestBody = {source, destination: {...destination, createNew: true}}
+            await expect(createTask(event)).rejects.toMatchObject({statusCode: 400, statusMessage: expect.stringContaining("cannot create playlists")})
+            taskRequestBody = {source, destination: {...destination, playlistId: "another"}}
+            await expect(createTask(event)).rejects.toMatchObject({statusCode: 400, statusMessage: expect.stringContaining("virtual playlist")})
+            expect(await db.syncTasks.countDocuments({userId})).toBe(0)
+        } finally {
+            taskRequestBody = {}
+        }
+    })
+
     test("task creation waits for a disconnect and does not point at the removed account", async () => {
         const userId = await createUser()
         const spotify = await connect(userId, "spotify")

@@ -10,6 +10,7 @@ export const settingGroups = [
     {label: "Amazon Music", fields: {amazonClientId: {label: "Client ID"}, amazonClientSecret: {label: "Client secret", secret: true}}},
     {label: "TIDAL", fields: {tidalClientId: {label: "Client ID"}, tidalClientSecret: {label: "Client secret", secret: true}}},
     {label: "SoundCloud", fields: {soundcloudClientId: {label: "Client ID"}, soundcloudClientSecret: {label: "Client secret", secret: true}}},
+    {label: "Last.fm", fields: {lastfmApiKey: {label: "API key"}, lastfmSharedSecret: {label: "Shared secret", secret: true}}},
     {
         label: "Creem",
         fields: {
@@ -57,6 +58,7 @@ export const settingGroups = [
             youtubeMaxRequestsPerMinute: {label: "YouTube Music requests per minute"},
             tidalMaxRequestsPerMinute: {label: "TIDAL requests per minute"},
             soundcloudMaxRequestsPerMinute: {label: "SoundCloud requests per minute"},
+            lastfmMaxRequestsPerMinute: {label: "Last.fm requests per minute"},
             appleMaxRequestsPerMinute: {label: "Apple Music requests per minute"},
             amazonMaxRequestsPerMinute: {label: "Amazon Music requests per minute"},
             userProviderRequestsPerMinute: {label: "Provider requests per user per minute"}

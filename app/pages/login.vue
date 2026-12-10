@@ -28,6 +28,7 @@ const providerDetails: Record<Provider, string> = {
     youtube: "Login with Google",
     soundcloud: "Login with SoundCloud",
     apple: "Login with Apple",
+    lastfm: "Login with Last.fm",
     amazon: "Login with Amazon"
 }
 </script>
