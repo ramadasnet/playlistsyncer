@@ -39,6 +39,7 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 - Firestore-with-Mongo-compat URIs need `loadBalanced=true&tls=true&retryWrites=false` (+`authMechanism=MONGODB-OIDC` on GCP) — see `.env.example`
 - Keep `PLS_app_shutdownTimeoutSeconds` below PM2 `kill_timeout` (10 s) or in-flight syncs get marked failed
 - `nuxt dev` runs with `--no-fork` + preload; forking would skip Infisical loading
+- `ci.yml` and `admin.yml` publish the consumer/admin GHCR images on master pushes and manual dispatches, then redeploy Dokploy apps when the `DOKPLOY_URL` and `DOKPLOY_API_KEY` Actions secrets are set; they then require `DOKPLOY_APP_ID` / `DOKPLOY_ADMIN_APP_ID` respectively (all four are secrets)
 - `.cloudflared/` holds the named-tunnel material used by `make dev` (git-ignored)
 
 ## Pointers

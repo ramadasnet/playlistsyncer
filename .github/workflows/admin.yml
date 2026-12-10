@@ -6,6 +6,7 @@ on:
         paths: ["admin/**", "server/**", "shared/**", "package.json", "bun.lock", "tests/admin.test.ts", ".github/workflows/admin.yml"]
     pull_request:
         paths: ["admin/**", "server/**", "shared/**", "package.json", "bun.lock", "tests/admin.test.ts", ".github/workflows/admin.yml"]
+    workflow_dispatch:
 
 concurrency:
     group: admin-ci-${{ github.ref }}
@@ -33,13 +34,15 @@ jobs:
               run: bun run admin:build
 
     docker:
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         needs: check
         runs-on: ubuntu-latest
         timeout-minutes: 60
         permissions:
             contents: read
             packages: write
+        env:
+            DOKPLOY_ENABLED: ${{ secrets.DOKPLOY_API_KEY != '' && secrets.DOKPLOY_URL != '' }}
         steps:
             - uses: actions/checkout@v7
             - uses: docker/setup-qemu-action@v3
@@ -70,3 +73,20 @@ jobs:
                   labels: ${{ steps.metadata.outputs.labels }}
                   cache-from: type=gha,scope=admin
                   cache-to: type=gha,scope=admin,mode=max
+            - name: Redeploy in Dokploy
+              if: env.DOKPLOY_ENABLED == 'true'
+              env:
+                  DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
+                  DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+                  DOKPLOY_ADMIN_APP_ID: ${{ secrets.DOKPLOY_ADMIN_APP_ID }}
+              run: |
+                  : "${DOKPLOY_ADMIN_APP_ID:?Set DOKPLOY_ADMIN_APP_ID before enabling Dokploy redeploys}"
+                  status=$(curl -sS --max-time 30 \
+                      -o /dev/null -w '%{http_code}' -X POST "$DOKPLOY_URL/api/application.deploy" \
+                      -H "x-api-key: $DOKPLOY_API_KEY" \
+                      -H "Content-Type: application/json" \
+                      -d "$(jq -cn --arg id "$DOKPLOY_ADMIN_APP_ID" '{applicationId: $id}')")
+                  case "$status" in
+                      2??) ;;
+                      *) echo "::error::Dokploy returned HTTP $status"; exit 1 ;;
+                  esac

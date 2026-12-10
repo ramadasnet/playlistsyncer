@@ -86,7 +86,7 @@ MongoDB connection settings, the token encryption key, session and scheduler sec
 
 Build a **separate** image from the repository root with `docker build -f admin/Dockerfile -t playlistsyncer-admin .`. Its Dockerfile-specific ignore file includes admin sources while excluding local credentials and generated files. The independent Admin CI workflow validates the admin and publishes `ghcr.io/<owner>/<repository>-admin` on relevant master pushes. Admin-only source changes do not trigger the consumer CI/image workflow; shared server/domain changes trigger both. Supply the shared MongoDB and admin settings to this service. An Infisical machine identity can supply these settings just as it does for the consumer service.
 
-Route the admin service's port 3009 behind an HTTPS reverse proxy. Preserve the external origin and the `Origin` header; do not route admin APIs through the consumer hostname. The image does not run the consumer site or scheduler. Admin code/configuration changes should trigger the admin build pipeline; shared server/domain changes should validate both apps. Deploying this app, configuring DNS, and creating Google credentials remain explicit operational steps.
+Route the admin service's port 3009 behind an HTTPS reverse proxy. Preserve the external origin and the `Origin` header; do not route admin APIs through the consumer hostname. The image does not run the consumer site or scheduler. Admin code/configuration changes should trigger the admin build pipeline; shared server/domain changes should validate both apps. Configuring DNS and creating Google credentials remain explicit operational steps. The Admin CI workflow can redeploy the published image through Dokploy, see [Auto-deploy to Dokploy](#auto-deploy-to-dokploy).
 
 Capabilities and semantics:
 
@@ -342,7 +342,20 @@ docker run -d --name playlistsyncer-jobs --restart unless-stopped \
 	--env-file .env -e PLS_jobs_port=3008 -p 127.0.0.1:3008:3008 playlistsyncer bun run jobs
 ```
 
-To deploy updates, pull the changes, build the image again, then remove and run the containers again with the same commands. In a single container, the website and jobs process share CPU and memory limits, and a container health check on port `3007` does not cover the jobs process.
+To deploy updates manually, pull the changes, build the image again, then remove and run the containers again with the same commands. In a single container, the website and jobs process share CPU and memory limits, and a container health check on port `3007` does not cover the jobs process.
+
+### Auto-deploy to Dokploy
+
+On every push to `master`, the CI and Admin CI workflows build and push the consumer and admin images to GHCR. They can then redeploy the matching applications in [Dokploy](https://dokploy.com). Configure the consumer application with the `ghcr.io/ramadasnet/playlistsyncer:latest` image and its default command (website and jobs in one container), and the admin application with the `ghcr.io/ramadasnet/playlistsyncer-admin:latest` image. Add these under Settings → Secrets and variables → Actions → Secrets:
+
+| Secret                 | Description                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| `DOKPLOY_URL`          | Base URL of your Dokploy instance, without a trailing slash                          |
+| `DOKPLOY_API_KEY`      | Dokploy API key (Settings → Profile → API/CLI)                                       |
+| `DOKPLOY_APP_ID`       | Dokploy `applicationId` of the consumer app (the last segment of its URL in Dokploy) |
+| `DOKPLOY_ADMIN_APP_ID` | Dokploy `applicationId` of the admin app (the last segment of its URL in Dokploy)    |
+
+The redeploy steps are skipped unless both `DOKPLOY_URL` and `DOKPLOY_API_KEY` are set; once they are, a missing app ID fails the relevant job. Both workflows can also be started manually with **Run workflow**, for example after a workflow-only change.
 
 ### Secrets from Infisical
 
