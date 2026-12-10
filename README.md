@@ -346,7 +346,7 @@ To deploy updates manually, pull the changes, build the image again, then remove
 
 ### Auto-deploy to Dokploy
 
-On every push to `master`, the CI and Admin CI workflows build and push the consumer and admin images to GHCR. They can then redeploy the matching applications in [Dokploy](https://dokploy.com). Configure the consumer application with the `ghcr.io/ramadasnet/playlistsyncer:latest` image and its default command (website and jobs in one container), and the admin application with the `ghcr.io/ramadasnet/playlistsyncer-admin:latest` image. Add these under Settings → Secrets and variables → Actions → Secrets:
+On relevant pushes to `master`, the CI workflow builds and pushes the consumer image to GHCR (ignoring admin-only changes in `admin/**`, `tests/admin.test.ts`, and `.github/workflows/admin.yml`), and the Admin CI workflow builds and pushes the admin image (on changes to `admin/**`, `server/**`, `shared/**`, `package.json`, `bun.lock`, `tests/admin.test.ts`, or `.github/workflows/admin.yml`); shared changes trigger both workflows. They can then redeploy the matching applications in [Dokploy](https://dokploy.com). Configure the consumer application with the `ghcr.io/ramadasnet/playlistsyncer:latest` image and its default command (website and jobs in one container), and the admin application with the `ghcr.io/ramadasnet/playlistsyncer-admin:latest` image. Add these under Settings → Secrets and variables → Actions → Secrets:
 
 | Secret                 | Description                                                                          |
 | ---------------------- | ------------------------------------------------------------------------------------ |
