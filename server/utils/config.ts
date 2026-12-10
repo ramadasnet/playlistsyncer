@@ -27,13 +27,15 @@ const booleanFlag = z.preprocess((value) => {
 }, z.boolean())
 // Requests per minute allowed for a provider API; 0 disables pacing but keeps the rate limit cooldown.
 const requestsPerMinute = z.coerce.number().int().min(0)
-const appUrl = z
-    .string()
-    .url()
-    .refine((value) => new URL(value).pathname === "/" && !new URL(value).search && !new URL(value).hash, {
-        message: "app.url must contain only an origin"
-    })
-    .transform((value) => new URL(value).origin)
+const originUrl = (settingPath: string) =>
+    z
+        .string()
+        .url()
+        .refine((value) => new URL(value).pathname === "/" && !new URL(value).search && !new URL(value).hash, {
+            message: `${settingPath} must contain only an origin`
+        })
+        .transform((value) => new URL(value).origin)
+const appUrl = originUrl("app.url")
 
 export const cloudflareSmtpHost = "smtp.mx.cloudflare.net"
 export const cloudflareSmtpUser = "api_token"
@@ -42,6 +44,8 @@ const serverConfigSchema = z.object({
     appUrl,
     mongodbUri: optionalCredential,
     mongodbDatabase: z.string().min(1),
+    ragpulseProjectId: optionalCredential,
+    ragpulseUrl: originUrl("ragpulse.url"),
     sessionSecret: optionalCredential,
     tokenEncryptionKey: optionalCredential,
     schedulerSecret: optionalCredential,
@@ -112,6 +116,8 @@ export const serverConfigPaths = {
     appUrl: "app.url",
     mongodbUri: "mongodb.uri",
     mongodbDatabase: "mongodb.database",
+    ragpulseProjectId: "ragpulse.projectId",
+    ragpulseUrl: "ragpulse.url",
     sessionSecret: "security.sessionSecret",
     tokenEncryptionKey: "security.tokenEncryptionKey",
     schedulerSecret: "security.schedulerSecret",

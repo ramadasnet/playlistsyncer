@@ -223,7 +223,7 @@ describe.skipIf(!mongoUri)("OAuth callback binding against MongoDB", () => {
     })
 
     test("redirects an OAuth start to the callback origin before setting a browser cookie", async () => {
-        config.appUrl = "https://dev.playlistsyncer.test"
+        config.appUrl = "https://app.example.test"
         const browser = new Browser()
 
         const response = await browser.get("/api/auth/spotify?redirect=%2Ftasks%3Fpage%3D2")

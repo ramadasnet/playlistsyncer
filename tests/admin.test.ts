@@ -49,13 +49,14 @@ function protectedRequest() {
 
 describe("admin access boundary", () => {
     test("requires a verified, allowlisted Google email and secure production origin", () => {
-        const config = parseAdminConfig({PLS_admin_allowedEmails: " Igor@ramadas.net ", NODE_ENV: "production"})
-        expect(config.url).toBe("https://admin.playlistsyncer.com")
-        expect(isAllowedAdmin("IGOR@RAMADAS.NET", true, config)).toBe(true)
-        expect(isAllowedAdmin("igor@ramadas.net", false, config)).toBe(false)
+        const config = parseAdminConfig({PLS_admin_url: "https://portal.example.com", PLS_admin_allowedEmails: " Admin@Example.com ", NODE_ENV: "production"})
+        expect(config.url).toBe("https://portal.example.com")
+        expect(isAllowedAdmin("ADMIN@EXAMPLE.COM", true, config)).toBe(true)
+        expect(isAllowedAdmin("admin@example.com", false, config)).toBe(false)
         expect(isAllowedAdmin("other@example.com", true, config)).toBe(false)
-        expect(isAllowedAdmin("igor@ramadas.net", true, parseAdminConfig({}))).toBe(false)
-        expect(() => parseAdminConfig({NODE_ENV: "production", PLS_admin_url: "http://admin.example.com"})).toThrow()
+        expect(isAllowedAdmin("admin@example.com", true, parseAdminConfig({}))).toBe(false)
+        expect(() => parseAdminConfig({NODE_ENV: "production"})).toThrow()
+        expect(() => parseAdminConfig({NODE_ENV: "production", PLS_admin_url: "http://portal.example.com"})).toThrow()
         expect(() => parseAdminConfig({PLS_admin_sessionHours: "1000"})).toThrow()
     })
 
@@ -83,7 +84,7 @@ describe("admin access boundary", () => {
     })
 
     test("expired sessions and removal from the settings allowlist revoke access", async () => {
-        process.env.PLS_admin_allowedEmails = "igor@ramadas.net"
+        process.env.PLS_admin_allowedEmails = "admin@example.com"
         let session: {email: string; name: string} | null = {email: "other@example.com", name: "Other"}
         let filter: Record<string, unknown> = {}
         const db = spyOn(database, "getDatabase").mockResolvedValue({
@@ -97,12 +98,12 @@ describe("admin access boundary", () => {
         restorers.push(() => db.mockRestore())
         const request = () => protectedRequest()(new Request("http://localhost:3009/api/stats", {headers: {cookie: "pls_admin=opaque"}}))
         expect((await request()).status).toBe(401)
-        session = {email: "igor@ramadas.net", name: "Igor"}
+        session = {email: "admin@example.com", name: "Admin"}
         expect((await request()).status).toBe(200)
         expect(filter).toHaveProperty("expiresAt.$gt")
         session = null
         expect((await request()).status).toBe(401)
-        expect(adminConfig().allowedEmails).toEqual(["igor@ramadas.net"])
+        expect(adminConfig().allowedEmails).toEqual(["admin@example.com"])
     })
 })
 
@@ -143,7 +144,7 @@ describe("privileged admin mutations", () => {
             () => remove.mockRestore(),
             () => audit.mockRestore()
         )
-        await expect(deleteUser({context: {admin: {email: "igor@ramadas.net"}}} as never, user._id!.toHexString())).resolves.toEqual({ok: true})
+        await expect(deleteUser({context: {admin: {email: "admin@example.com"}}} as never, user._id!.toHexString())).resolves.toEqual({ok: true})
         expect(remove).toHaveBeenCalledTimes(1)
         expect(remove).toHaveBeenCalledWith(user)
     })
@@ -199,7 +200,7 @@ describe("privileged admin mutations", () => {
             () => idle.mockRestore(),
             () => audit.mockRestore()
         )
-        await expect(deleteTask({context: {admin: {email: "igor@ramadas.net"}}} as never, task._id!.toHexString())).resolves.toEqual({ok: true})
+        await expect(deleteTask({context: {admin: {email: "admin@example.com"}}} as never, task._id!.toHexString())).resolves.toEqual({ok: true})
         expect(deletions).toHaveLength(1)
         expect(history).toEqual([{taskId: task._id}, {taskId: task._id}])
     })

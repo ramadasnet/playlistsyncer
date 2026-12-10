@@ -64,15 +64,15 @@ After the normal root dependency installation, run `bun run admin:dev` to serve 
 
 Admin settings are server-only:
 
-| Variable                        | Description                                                                         | Default                 |
-| ------------------------------- | ----------------------------------------------------------------------------------- | ----------------------- |
-| `PLS_admin_url`                 | Exact external origin; HTTPS is required in production                              | `http://localhost:3009` |
-| `PLS_admin_google_clientId`     | Google OAuth web client ID for staff login                                          | Unset                   |
-| `PLS_admin_google_clientSecret` | Corresponding Google client secret                                                  | Unset                   |
-| `PLS_admin_allowedEmails`       | Comma-separated verified Google email addresses permitted to administer the service | Empty; nobody allowed   |
-| `PLS_admin_sessionHours`        | Absolute session lifetime, from 1 to 24 hours                                       | `8`                     |
+| Variable                        | Description                                                                         | Default                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `PLS_admin_url`                 | Exact external origin; HTTPS is required in production                              | `http://localhost:3009` in development; empty in production (required) |
+| `PLS_admin_google_clientId`     | Google OAuth web client ID for staff login                                          | Unset                                                                  |
+| `PLS_admin_google_clientSecret` | Corresponding Google client secret                                                  | Unset                                                                  |
+| `PLS_admin_allowedEmails`       | Comma-separated verified Google email addresses permitted to administer the service | Empty; nobody allowed                                                  |
+| `PLS_admin_sessionHours`        | Absolute session lifetime, from 1 to 24 hours                                       | `8`                                                                    |
 
-Set `PLS_admin_allowedEmails=igor@ramadas.net` in production. Create a Google OAuth **Web application** client, enable the `openid email profile` scopes, and register these exact authorized redirect URIs for the relevant environments:
+Set `PLS_admin_url` and `PLS_admin_allowedEmails` in production (for example `PLS_admin_allowedEmails=admin@example.com`). Create a Google OAuth **Web application** client, enable the `openid email profile` scopes, and register these exact authorized redirect URIs for the relevant environments:
 
 - `http://localhost:3009/api/auth/callback`
 
@@ -86,7 +86,7 @@ MongoDB connection settings, the token encryption key, session and scheduler sec
 
 Build a **separate** image from the repository root with `docker build -f admin/Dockerfile -t playlistsyncer-admin .`. Its Dockerfile-specific ignore file includes admin sources while excluding local credentials and generated files. The independent Admin CI workflow validates the admin and publishes `ghcr.io/<owner>/<repository>-admin` on relevant master pushes. Admin-only source changes do not trigger the consumer CI/image workflow; shared server/domain changes trigger both. Supply the shared MongoDB and admin settings to this service. An Infisical machine identity can supply these settings just as it does for the consumer service.
 
-Route the admin service's port 3009 behind an HTTPS reverse proxy. Preserve the external origin and the `Origin` header; do not route admin APIs through the consumer hostname. The image does not run the consumer site or scheduler. Admin code/configuration changes should trigger the admin build pipeline; shared server/domain changes should validate both apps. Deploying this app, configuring DNS, and creating Google credentials remain explicit operational steps.
+Route the admin service's port 3009 behind an HTTPS reverse proxy. Preserve the external origin and the `Origin` header; do not route admin APIs through the consumer hostname. The image does not run the consumer site or scheduler. Admin code/configuration changes should trigger the admin build pipeline; shared server/domain changes should validate both apps. Configuring DNS and creating Google credentials remain explicit operational steps. The Admin CI workflow can redeploy the published image through Dokploy, see [Auto-deploy to Dokploy](#auto-deploy-to-dokploy).
 
 Capabilities and semantics:
 
@@ -133,7 +133,8 @@ Settings are loaded with SetMeUp. `settings.json` holds the production defaults 
 | `PLS_app_name`                        | Public application name.                                                                                                                    | `PlaylistSyncer`                                                                    |
 | `PLS_app_devtools`                    | Enable Nuxt DevTools only when set to `true`.                                                                                               | `false`                                                                             |
 | `PLS_app_supportEmail`                | Public support address.                                                                                                                     | `info@playlistsyncer.com`                                                           |
-| `PLS_app_chatlabHelpUrl`              | Public ChatLab help-chat iframe URL. Must be served from `https://api.chatlab.com` (CSP `frame-src`).                                       | PlaylistSyncer ChatLab chatbot                                                      |
+| `PLS_ragpulse_projectId`              | RAGPulse project embedded on the Help page.                                                                                                 | `HsQFz1qqaJtB0P1G`                                                                  |
+| `PLS_ragpulse_url`                    | RAGPulse chat origin, without a path; also added to CSP `frame-src` when a project is configured.                                           | `https://chat.ragpulse.dev`                                                         |
 | `PLS_logging_json`                    | Emit JSON severity logs instead of plain text                                                                                               | `false`; PM2 sets `true` for the website                                            |
 | `PLS_app_shutdownTimeoutSeconds`      | Seconds a stopping process waits for its in-flight sync runs before marking them failed; keep it below PM2's kill grace period.             | `8`                                                                                 |
 | `PLS_app_safeMode`                    | Block writes to music providers and log the intended changes.                                                                               | `false`                                                                             |
@@ -342,7 +343,20 @@ docker run -d --name playlistsyncer-jobs --restart unless-stopped \
 	--env-file .env -e PLS_jobs_port=3008 -p 127.0.0.1:3008:3008 playlistsyncer bun run jobs
 ```
 
-To deploy updates, pull the changes, build the image again, then remove and run the containers again with the same commands. In a single container, the website and jobs process share CPU and memory limits, and a container health check on port `3007` does not cover the jobs process.
+To deploy updates manually, pull the changes, build the image again, then remove and run the containers again with the same commands. In a single container, the website and jobs process share CPU and memory limits, and a container health check on port `3007` does not cover the jobs process.
+
+### Auto-deploy to Dokploy
+
+On relevant pushes to `master`, the CI workflow builds and pushes the consumer image to GHCR (ignoring admin-only changes in `admin/**`, `tests/admin.test.ts`, and `.github/workflows/admin.yml`), and the Admin CI workflow builds and pushes the admin image (on changes to `admin/**`, `server/**`, `shared/**`, `package.json`, `bun.lock`, `tests/admin.test.ts`, or `.github/workflows/admin.yml`); shared changes trigger both workflows. They can then redeploy the matching applications in [Dokploy](https://dokploy.com). Configure the consumer application with the `ghcr.io/ramadasnet/playlistsyncer:latest` image and its default command (website and jobs in one container), and the admin application with the `ghcr.io/ramadasnet/playlistsyncer-admin:latest` image. Add these under Settings → Secrets and variables → Actions → Secrets:
+
+| Secret                 | Description                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| `DOKPLOY_URL`          | Base URL of your Dokploy instance, without a trailing slash                          |
+| `DOKPLOY_API_KEY`      | Dokploy API key (Settings → Profile → API/CLI)                                       |
+| `DOKPLOY_APP_ID`       | Dokploy `applicationId` of the consumer app (the last segment of its URL in Dokploy) |
+| `DOKPLOY_ADMIN_APP_ID` | Dokploy `applicationId` of the admin app (the last segment of its URL in Dokploy)    |
+
+The redeploy steps are skipped unless both `DOKPLOY_URL` and `DOKPLOY_API_KEY` are set; once they are, a missing app ID fails the relevant job. Both workflows can also be started manually with **Run workflow**, for example after a workflow-only change.
 
 ### Secrets from Infisical
 

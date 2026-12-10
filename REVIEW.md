@@ -89,8 +89,8 @@ Anything below P2 is a nitpick. Do not report it.
 ## P0 - Blockers
 
 1. **[Issue title]** - `file.ts:45-50`
-   - **Impact:** [What breaks, and for whom.]
-   - **Fix:** [Concrete suggestion.]
+    - **Impact:** [What breaks, and for whom.]
+    - **Fix:** [Concrete suggestion.]
 
 ## P1 - Major
 

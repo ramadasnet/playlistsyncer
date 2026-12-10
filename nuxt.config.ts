@@ -1,5 +1,6 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import {isPublicSafeMode, parseBooleanEnvFlag} from "./shared/env-flag"
+import {supportChatUrl} from "./shared/support-chat"
 import {defaultSyncIntervalMinutes} from "./shared/sync-cadence"
 import {readSetting} from "./server/utils/settings"
 
@@ -49,7 +50,7 @@ export default defineNuxtConfig({
         public: {
             appName: String(readSetting("app.name") || "PlaylistSyncer"),
             supportEmail: String(readSetting("app.supportEmail") ?? ""),
-            chatlabHelpUrl: String(readSetting("app.chatlabHelpUrl") ?? ""),
+            supportChatUrl: supportChatUrl(readSetting("ragpulse.url"), readSetting("ragpulse.projectId")),
             siteUrl: appUrl,
             syncIntervalMinutes: Number.isInteger(syncIntervalMinutes) && syncIntervalMinutes > 0 ? syncIntervalMinutes : defaultSyncIntervalMinutes,
             safeMode: isPublicSafeMode(readSetting("app.safeMode"))
