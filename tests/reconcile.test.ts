@@ -70,13 +70,16 @@ function track(title: string, itemId = title): ProviderTrack {
 }
 
 describe("three-way playlist reconciliation", () => {
-    test("a loved-track set preserves duplicate copies until membership changes", () => {
+    test("a loved-track set reconciles presence per key without propagating extra occurrences", () => {
         const original = track("Loved")
         const duplicate = track("Loved", "duplicate")
-        expect(reconcileThreeWay([original], [original, duplicate], [original], true).desired[0]?.count).toBe(2)
+        const live = track("Loved (Live)", "live")
+        expect(reconcileThreeWay([original], [original, duplicate], [original], true).desired[0]?.count).toBe(1)
+        expect(reconcileThreeWay([original], [original], [original, live], true).desired[0]?.count).toBe(1)
+        expect(reconcileThreeWay([], [], [original, live], true).desired[0]?.count).toBe(1)
         expect(reconcileThreeWay([original], [original], [original], true).desired[0]?.count).toBe(1)
         expect(reconcileThreeWay([original], [original, duplicate], [], true)).toEqual({desired: [], conflicts: []})
-        expect(reconcileThreeWay([original], [], [original, duplicate], true)).toEqual({desired: [], conflicts: []})
+        expect(reconcileThreeWay([original], [], [original, live], true)).toEqual({desired: [], conflicts: []})
     })
 
     test("propagates an addition made on either side", () => {

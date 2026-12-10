@@ -281,7 +281,8 @@ async function applyDesired(
     desired: ReconciledTrack[],
     recordChanges: RecordTrackChanges,
     playlistName: string,
-    unmatchedOrigin: {account: ProviderAccountDocument; playlistId: string; playlistName: string}
+    unmatchedOrigin: {account: ProviderAccountDocument; playlistId: string; playlistName: string},
+    membershipOnly = false
 ): Promise<{
     additions: number
     removals: number
@@ -306,6 +307,7 @@ async function applyDesired(
     let pending: PlannedAddition[] = []
 
     for (const [key, occurrences] of currentByKey) {
+        if (membershipOnly && desiredByKey.has(key)) continue
         const desiredCount = desiredByKey.get(key)?.count || 0
         removedTracks.push(...occurrences.slice(desiredCount))
     }
@@ -341,7 +343,7 @@ async function applyDesired(
             }
         )
     }
-    const missingCount = (track: ReconciledTrack) => (adapter.uniqueTracks ? 1 : track.count) - (currentByKey.get(track.key)?.length || 0)
+    const missingCount = (track: ReconciledTrack) => (membershipOnly || adapter.uniqueTracks ? 1 : track.count) - (currentByKey.get(track.key)?.length || 0)
     const knownMisses = desired.some((track) => missingCount(track) > 0) ? await loadSearchMisses(account) : new Set<string>()
     try {
         for (const desiredTrack of desired) {
@@ -551,7 +553,7 @@ async function executePlaylist(task: SyncTaskDocument, recordChanges: RecordTrac
     const sourceAccount = await loadAccount(task.source.providerAccountId, task.userId)
     const destinationAccount = await loadAccount(task.destination.providerAccountId, task.userId)
     const destinationAdapter = getProviderAdapter(destinationAccount.provider)
-    const membershipOnly = destinationAdapter.uniqueTracks || getProviderAdapter(sourceAccount.provider).uniqueTracks
+    const membershipOnly = Boolean(destinationAdapter.uniqueTracks || getProviderAdapter(sourceAccount.provider).uniqueTracks)
     await assertPlaylistsNotOwnedElsewhere(task, sourceAccount, destinationAccount)
     const [sourceRead, destinationRead, snapshot] = await Promise.all([readPlaylistItems(sourceAccount, task.source.playlistId), readPlaylistItems(destinationAccount, task.destination.playlistId), db.syncSnapshots.findOne({taskId: task._id!})])
     const [sourceItems, destinationItems] = playlistItemsOrThrow(sourceAccount, sourceRead, destinationAccount, destinationRead)
@@ -581,8 +583,8 @@ async function executePlaylist(task: SyncTaskDocument, recordChanges: RecordTrac
             pairedDestination = pairMatchingTracks(source, destination)
             const reconciliation = reconcileThreeWay(commonTracks(source, pairedDestination), source, pairedDestination, membershipOnly)
             conflicts = reconciliation.conflicts
-            destinationResult = await applyDesired(destinationAccount, task.destination.playlistId, pairedDestination, reconciliation.desired, recordChanges, task.destination.name, toDestination)
-            sourceResult = await applyDesired(sourceAccount, task.source.playlistId, source, reconciliation.desired, recordChanges, task.source.name, toSource)
+            destinationResult = await applyDesired(destinationAccount, task.destination.playlistId, pairedDestination, reconciliation.desired, recordChanges, task.destination.name, toDestination, membershipOnly)
+            sourceResult = await applyDesired(sourceAccount, task.source.playlistId, source, reconciliation.desired, recordChanges, task.source.name, toSource, membershipOnly)
         } else if (destinationAdapter.appendOnly || destinationAdapter.uniqueTracks) {
             // Pair existing tracks before applying membership to targets that can't or needn't be cleared.
             const [source, destination] = alignRecordingKeys(withoutUnknownUnavailable(sourceItems), withoutUnknownUnavailable(destinationItems))
@@ -642,8 +644,8 @@ async function executePlaylist(task: SyncTaskDocument, recordChanges: RecordTrac
             if (conflicts.length) {
                 logger.warn("Sync.reconcile", `Task ${task._id!.toHexString()}`, `Conflicts ${conflicts.length}`)
             }
-            sourceResult = await applyDesired(sourceAccount, task.source.playlistId, aliasedSource, reconciliation.desired, recordChanges, task.source.name, toSource)
-            destinationResult = await applyDesired(destinationAccount, task.destination.playlistId, pairedDestination, reconciliation.desired, recordChanges, task.destination.name, toDestination)
+            sourceResult = await applyDesired(sourceAccount, task.source.playlistId, aliasedSource, reconciliation.desired, recordChanges, task.source.name, toSource, membershipOnly)
+            destinationResult = await applyDesired(destinationAccount, task.destination.playlistId, pairedDestination, reconciliation.desired, recordChanges, task.destination.name, toDestination, membershipOnly)
         }
     }
 
