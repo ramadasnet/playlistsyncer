@@ -71,6 +71,7 @@
         "apiKey": "",
         "webhookSecret": "",
         "proProductId": "",
+        "lifetimeProductId": "",
         "server": "prod"
     },
     "mongodb": {

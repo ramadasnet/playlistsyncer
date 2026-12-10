@@ -16,7 +16,7 @@ import {sendUserEventWebhooks} from "./user-webhooks"
 export {isUserDeletionPending, userDeletionFlagTtlMs} from "./account-deletion-flag"
 
 const openSubscriptionMessage = "Cancel your subscription from Manage billing before deleting your account"
-const pendingCheckoutMessage = "A subscription checkout is still in progress. Try again once it has completed or expired"
+const pendingCheckoutMessage = "A payment checkout is still in progress. Try again once it has completed or expired"
 
 // Resolve a playlist count without letting one provider failure hide the other accounts.
 export async function playlistCountForAccount(account: ProviderAccountDocument): Promise<number | undefined> {
@@ -111,7 +111,7 @@ async function releaseTaskReservation(userId: ObjectId, leaseId: string): Promis
 }
 
 // Delete the user with every task, run, snapshot, provider account, and session.
-export async function deleteUserAccount(user: UserDocument): Promise<void> {
+export async function deleteUserAccount(user: UserDocument, options?: {preserveLifetimePro?: boolean}): Promise<void> {
     const userId = user._id!
     // Hold the task-creation lock for the whole deletion so a new task cannot appear after the reservation.
     await withUserLock(userId, async () => {
@@ -121,14 +121,18 @@ export async function deleteUserAccount(user: UserDocument): Promise<void> {
         if (hasOpenSubscription(current?.creemSubscriptionStatus)) {
             throw createError({statusCode: 409, statusMessage: openSubscriptionMessage})
         }
-        // A checkout can still become a subscription, so ask Creem whether it has expired before deleting the account it would bill.
+        if (options?.preserveLifetimePro && current?.creemLifetimeOrderId) throw createError({statusCode: 409, statusMessage: "Lifetime PRO accounts are not deleted for inactivity"})
+        // Ask Creem whether an open checkout has expired before deleting the account it would bill.
         if (current && hasPendingCheckout(current, now) && !(await settlePendingCheckout(current))) {
             logger.warn("Accounts.deleteUser", `User ${userId.toHexString()}`, "Checkout still in progress")
             throw createError({statusCode: 409, statusMessage: pendingCheckoutMessage})
         }
         // Flag the user before removing tasks so a task insert that slipped past this process's lock still sees it.
         // The flag is set only while no subscription or checkout is open, in the same write, because billing webhooks run in another process.
-        const reserved = await db.users.updateOne({_id: userId, $and: [closedSubscriptionFilter(), noPendingCheckoutFilter(now), noDeletionPendingFilter(now)]}, {$set: {deletionStartedAt: now}})
+        const reserved = await db.users.updateOne(
+            {_id: userId, ...(options?.preserveLifetimePro ? {creemLifetimeOrderId: {$exists: false}} : {}), $and: [closedSubscriptionFilter(), noPendingCheckoutFilter(now), noDeletionPendingFilter(now)]},
+            {$set: {deletionStartedAt: now}}
+        )
         if (!reserved.matchedCount) {
             const latest = await db.users.findOne({_id: userId})
             // A user already gone still has its leftover tasks and sessions removed below.

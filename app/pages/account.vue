@@ -23,7 +23,7 @@ const editingDisplayName = ref(false)
 const errorMessage = ref("")
 const emailError = ref("")
 const displayNameError = ref("")
-const successMessage = ref(route.query.checkout === "success" ? "Checkout complete. Your subscription status may take a moment to update." : route.query.email === "confirmed" ? "Your email address is confirmed." : "")
+const successMessage = ref(route.query.checkout === "success" ? "Checkout complete. Your PRO status may take a moment to update." : route.query.email === "confirmed" ? "Your email address is confirmed." : "")
 const billingBusy = ref(false)
 const emailInput = ref(auth.user?.tempEmail || "")
 const devConfirmationUrl = ref("")
@@ -260,11 +260,11 @@ async function confirmDisconnect() {
     }
 }
 
-async function openBilling(path: "checkout" | "portal") {
+async function openBilling(action: "yearly" | "lifetime" | "portal") {
     billingBusy.value = true
     errorMessage.value = ""
     try {
-        const {url} = await api<{url: string}>(`/api/billing/${path}`, {method: "POST"})
+        const {url} = action === "portal" ? await api<{url: string}>("/api/billing/portal", {method: "POST"}) : await api<{url: string}>("/api/billing/checkout", {method: "POST", body: {plan: action}})
         window.location.assign(url)
     } catch (error) {
         errorMessage.value = statusMessage(error, "Could not open Creem")
@@ -361,9 +361,13 @@ const checkoutPollMaxAttempts = 10
 let checkoutPollTimer: ReturnType<typeof setTimeout> | undefined
 let accountUnmounted = false
 
-// Refresh the session after checkout until the billing webhook updates subscription state.
+function awaitingCheckoutConfirmation(billing: SessionUser["billing"]) {
+    return route.query.plan === "lifetime" ? billing?.canBuyLifetime : billing?.canSubscribe
+}
+
+// Refresh the session after checkout until the billing webhook updates PRO status.
 async function pollCheckoutConfirmation(attempt = 1) {
-    if (accountUnmounted || !auth.user?.billing?.canSubscribe) {
+    if (accountUnmounted || !awaitingCheckoutConfirmation(auth.user?.billing)) {
         return
     }
     try {
@@ -372,7 +376,7 @@ async function pollCheckoutConfirmation(attempt = 1) {
             return
         }
         auth.setUser(result.user)
-        if (!result.user.billing?.canSubscribe) {
+        if (!awaitingCheckoutConfirmation(result.user.billing)) {
             return
         }
     } catch {
@@ -387,7 +391,7 @@ async function pollCheckoutConfirmation(attempt = 1) {
 
 onMounted(() => {
     refresh()
-    if (route.query.checkout === "success" && auth.user?.billing?.canSubscribe) {
+    if (route.query.checkout === "success" && awaitingCheckoutConfirmation(auth.user?.billing)) {
         void pollCheckoutConfirmation()
     }
     if (appleMusicNeedsAuthorization.value) {
@@ -578,17 +582,32 @@ onUnmounted(() => {
 
         <section v-if="auth.user?.billing" class="settings-section" aria-labelledby="billing-heading">
             <div class="settings-heading">
-                <h2 id="billing-heading">Subscription</h2>
+                <h2 id="billing-heading">PlaylistSyncer PRO</h2>
                 <CreditCard :size="22" />
             </div>
             <div class="account-action-row">
                 <div>
-                    <p>Support PlaylistSyncer with an optional subscription. Sync features stay free.</p>
+                    <p>Support PlaylistSyncer with PRO. Sync features stay free.</p>
+                    <p v-if="auth.user.billing.lifetimePro"><strong>Lifetime PRO is active.</strong></p>
                     <p v-if="auth.user.billing.status">Subscription status: {{ auth.user.billing.status.replaceAll("_", " ") }}</p>
-                    <p v-else-if="!auth.user.email">Confirm an email address to subscribe.</p>
+                    <p v-if="!auth.user.email && (auth.user.billing.canSubscribe || auth.user.billing.canBuyLifetime)">Confirm an email address to purchase PRO.</p>
                 </div>
-                <button v-if="auth.user.billing.canSubscribe" class="button button-primary" type="button" :disabled="billingBusy || !auth.user.email" @click="openBilling('checkout')">Subscribe</button>
                 <button v-if="auth.user.billing.hasCustomer" class="button button-secondary" type="button" :disabled="billingBusy" @click="openBilling('portal')">Manage billing</button>
+            </div>
+            <div v-if="auth.user.billing.canSubscribe" class="account-action-row">
+                <div>
+                    <strong>Yearly PRO</strong>
+                    <p>Renews annually until canceled.</p>
+                </div>
+                <button class="button button-primary" type="button" :disabled="billingBusy || !auth.user.email" @click="openBilling('yearly')">Subscribe yearly</button>
+            </div>
+            <div v-if="auth.user.billing.canBuyLifetime" class="account-action-row">
+                <div>
+                    <strong>Lifetime PRO</strong>
+                    <p>Pay once. No renewals.</p>
+                    <p v-if="!auth.user.billing.canSubscribe">Buying lifetime PRO does not cancel your subscription. You can cancel it under Manage billing.</p>
+                </div>
+                <button class="button button-primary" type="button" :disabled="billingBusy || !auth.user.email" @click="openBilling('lifetime')">Buy lifetime PRO</button>
             </div>
         </section>
 

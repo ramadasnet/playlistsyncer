@@ -164,6 +164,10 @@ async function remove() {
                     <dd><DateLabel :value="detail.user.lastLoginAt" /></dd>
                     <dt>Pending email</dt>
                     <dd>{{ detail.user.pendingEmail || "None" }}</dd>
+                    <template v-if="detail.user.lifetimePro">
+                        <dt>PRO</dt>
+                        <dd>Lifetime</dd>
+                    </template>
                     <template v-if="detail.user.subscriptionStatus">
                         <dt>Subscription</dt>
                         <dd>{{ detail.user.subscriptionStatus.replaceAll("_", " ") }}</dd>

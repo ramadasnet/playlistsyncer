@@ -34,7 +34,7 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 
 - `PLS_app_safeMode=true` blocks all writes to music providers and logs what would change
 - Spotify OAuth uses `PLS_spotify_clientId` and `PLS_spotify_clientSecret`.
-- Creem subscriptions are optional. Configure the API key, recurring product ID, and webhook signing secret together; see [Subscriptions](README.md#subscriptions-creem).
+- Creem PRO payments are optional. Configure the API key, yearly recurring product ID, and webhook signing secret together; add the one-time product ID to offer lifetime PRO. See [Subscriptions](README.md#subscriptions-creem).
 - Firestore-with-Mongo-compat URIs need `loadBalanced=true&tls=true&retryWrites=false` (+`authMechanism=MONGODB-OIDC` on GCP) — see `.env.example`
 - Keep `PLS_app_shutdownTimeoutSeconds` below PM2 `kill_timeout` (10 s) or in-flight syncs get marked failed
 - `nuxt dev` runs with `--no-fork` + preload; forking would skip Infisical loading

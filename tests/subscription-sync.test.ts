@@ -1,7 +1,9 @@
 import {afterAll, beforeEach, describe, expect, spyOn, test} from "bun:test"
+import {createHmac} from "node:crypto"
 import {CreemError} from "creem/models/errors"
 import type {SubscriptionEntity, WebhookEventEntity} from "creem/models/components"
 import {Subscriptions} from "creem/sdk/subscriptions.js"
+import {constructWebhookEventEntity} from "creem/webhooks"
 import {ObjectId, type Filter, type UpdateFilter} from "mongodb"
 import type {UserDocument, WebhookEventDocument} from "../shared/types/domain"
 import * as collectionsModule from "../server/data/collections"
@@ -510,5 +512,46 @@ describe("subscription webhooks that arrive before checkout.completed", () => {
         expect(user).toMatchObject({creemCustomerId: "cus-1", creemSubscriptionId: "sub-1", creemSubscriptionStatus: "active"})
         expect(user.creemCheckoutId).toBeUndefined()
         expect(user.creemCheckoutStartedAt).toBeUndefined()
+    })
+
+    test("a paid one-time checkout grants lifetime PRO without losing the linked subscription", async () => {
+        const user = addUser({creemCustomerId: "cus-1", creemSubscriptionId: "sub-1", creemSubscriptionStatus: "active", creemCheckoutId: "ch-lifetime", creemCheckoutStartedAt: new Date()})
+        const previousLifetimeProduct = config.creemLifetimeProductId
+        config.creemLifetimeProductId = "prod_lifetime"
+        try {
+            const raw = (id: string, status: string, product: string) =>
+                JSON.stringify({
+                    id,
+                    eventType: "checkout.completed",
+                    created_at: Date.now(),
+                    object: {
+                        id: "ch-lifetime",
+                        mode: "test",
+                        object: "checkout",
+                        status: "completed",
+                        product,
+                        order: {id: "ord-lifetime", mode: "test", object: "order", product, customer: "cus-other", amount: 2500, currency: "EUR", status, type: "onetime", created_at: new Date(), updated_at: new Date()},
+                        metadata: {userId: user._id!.toHexString()}
+                    }
+                })
+            const processCheckout = async (body: string) => {
+                const secret = "test-signing-secret"
+                await processCreemEvent(await constructWebhookEventEntity(body, {"creem-signature": createHmac("sha256", secret).update(body).digest("hex")}, {secret}))
+            }
+            await processCheckout(raw("evt-unpaid", "pending", "prod_lifetime"))
+            await processCheckout(raw("evt-other-product", "paid", "prod_other"))
+            expect(user.creemLifetimeOrderId).toBeUndefined()
+            expect(user.creemCheckoutId).toBe("ch-lifetime")
+
+            await processCheckout(raw("evt-paid", "paid", "prod_lifetime"))
+            expect(user).toMatchObject({creemLifetimeOrderId: "ord-lifetime", creemCustomerId: "cus-1", creemSubscriptionId: "sub-1", creemSubscriptionStatus: "active"})
+            expect(user.creemCheckoutId).toBeUndefined()
+
+            const canceled = subscription({status: "canceled"})
+            await syncCreemSubscriptions({productId, source: {search: async () => page([canceled], null), get: async () => canceled}})
+            expect(user).toMatchObject({creemLifetimeOrderId: "ord-lifetime", creemSubscriptionStatus: "canceled"})
+        } finally {
+            config.creemLifetimeProductId = previousLifetimeProduct
+        }
     })
 })

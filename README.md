@@ -1,6 +1,6 @@
 # PlaylistSyncer
 
-An open-source service that allows users to sync their playlists among multiple music providers. All sync features are free; an optional subscription helps support the service.
+An open-source service that allows users to sync their playlists among multiple music providers. All sync features are free; optional PRO payments help support the service.
 
 - Two-way sync: changes made to a playlist on one service will also update the playlist on the other service.
 - One-way sync: one provider acts as the master, and the playlist on the other provider is a mirror of the master.
@@ -393,9 +393,11 @@ Put a reverse proxy (nginx, Caddy, etc.) in front of the website port. Leave the
 
 ## Subscriptions (Creem)
 
-Set `PLS_creem_apiKey`, `PLS_creem_webhookSecret`, and `PLS_creem_proProductId` to enable subscriptions. Use a recurring Creem product. Set `PLS_creem_server=test` for the sandbox or `prod` for live charges (the defaults in development and production, respectively). You can also set these values in Admin or supply the equivalent Infisical settings.
+Set `PLS_creem_apiKey`, `PLS_creem_webhookSecret`, and `PLS_creem_proProductId` to enable yearly PRO; use the ID of your yearly recurring product. Set `PLS_creem_lifetimeProductId` to the ID of a separate one-time product to also offer lifetime PRO. Set `PLS_creem_server=test` for the sandbox or `prod` for live charges (the defaults in development and production, respectively). These settings are also available in Admin and via Infisical (for example, `creem_lifetimeProductId` or `PLS_creem_lifetimeProductId`).
 
-In Creem, register the webhook at `https://playlistsyncer.com/api/webhooks/creem` (or your deployment's public origin) for `checkout.completed` and subscription events. Use the signing secret for that endpoint. Confirmed-email users can subscribe from **Account** and manage or cancel in Creem's hosted portal. Subscriptions do not gate any sync features.
+Set the Creem product's **Return URL** to `https://playlistsyncer.com/account?checkout=success` (use your public `PLS_app_url` on other deployments). PlaylistSyncer also passes a success URL for each checkout it creates. Separately, register the webhook at `https://playlistsyncer.com/api/webhooks/creem` for `checkout.completed` and subscription events, and use its signing secret. Returning from checkout does not activate PRO; the signed webhook does.
+
+Confirmed-email users can purchase PRO from **Account**. Lifetime PRO is granted once and does not expire when a yearly subscription ends. Buying lifetime PRO does not cancel an existing subscription; users can cancel it under **Manage billing**. One checkout can be open at a time; finish it or wait for it to expire before choosing another plan. Lifetime PRO accounts are not deleted for inactivity, but users can still delete their own account once open checkouts and subscriptions are resolved. Both plans are optional and do not gate sync features.
 
 ## Scheduled jobs
 
@@ -448,8 +450,8 @@ A single task can be run with `POST /api/jobs/sync-task/:id` and the same bearer
 Website process:
 
 - `GET /api/health`: HTTP 200 with `status: "ok"` only when MongoDB accepts a connection check; HTTP 503 with `status: "unhealthy"` otherwise
-- `POST /api/billing/checkout` and `POST /api/billing/portal`: authenticated endpoints that open hosted Creem checkout and billing management
-- `POST /api/webhooks/creem`: Creem-signed subscription updates
+- `POST /api/billing/checkout` and `POST /api/billing/portal`: authenticated endpoints that open hosted Creem checkout (pass `{"plan":"yearly"}` or `{"plan":"lifetime"}`; defaults to yearly) and billing management
+- `POST /api/webhooks/creem`: Creem-signed subscription and lifetime payment updates
 
 Jobs process (`PLS_jobs_port`):
 

@@ -96,6 +96,7 @@ export interface UserDocument {
     displayName: string
     avatarUrl?: string
     creemCustomerId?: string
+    creemLifetimeOrderId?: string
     creemSubscriptionId?: string
     creemSubscriptionStatus?: string
     creemSubscriptionUpdatedAt?: Date

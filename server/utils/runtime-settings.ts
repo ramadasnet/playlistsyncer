@@ -15,7 +15,8 @@ export const settingGroups = [
         fields: {
             creemApiKey: {label: "API key", secret: true},
             creemWebhookSecret: {label: "Webhook secret", secret: true},
-            creemProProductId: {label: "Subscription product ID"},
+            creemProProductId: {label: "Yearly subscription product ID"},
+            creemLifetimeProductId: {label: "Lifetime product ID"},
             creemServer: {label: "Environment", hint: "prod or test"}
         }
     },

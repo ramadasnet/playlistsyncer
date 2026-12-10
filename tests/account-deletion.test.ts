@@ -222,6 +222,49 @@ describe.skipIf(!mongoUri)("disconnecting providers and deleting accounts agains
             expect(await db.users.countDocuments({_id: userId})).toBe(0)
         })
 
+        test("checkout selects the requested PRO product and disallows repurchase after lifetime activation", async () => {
+            const {default: handler} = await import("../server/api/billing/checkout.post")
+            const checkout = handler as (event: ReturnType<typeof createEvent>) => Promise<{url: string}>
+            const userId = await createUser({email: "listener@example.com"})
+            const db = await collections()
+            const token = randomBytes(32).toString("hex")
+            await db.sessions.insertOne({userId, tokenHash: hashOpaqueToken(token), createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000)})
+            const request = new IncomingMessage(new Socket())
+            request.headers.cookie = `ps_session=${token}`
+            const event = createEvent(request, new ServerResponse(request))
+            const originalLifetimeProduct = config.creemLifetimeProductId
+            const create = spyOn(Checkouts.prototype, "create").mockResolvedValue({id: "ch-pro", checkoutUrl: "https://checkout.example/pro"} as Awaited<ReturnType<Checkouts["create"]>>)
+            try {
+                config.creemLifetimeProductId = undefined
+                taskRequestBody = {plan: "lifetime"}
+                await expect(checkout(event)).rejects.toMatchObject({statusCode: 503})
+                expect(create).not.toHaveBeenCalled()
+
+                config.creemLifetimeProductId = "prod-lifetime"
+                taskRequestBody = {plan: "monthly"}
+                await expect(checkout(event)).rejects.toMatchObject({statusCode: 400})
+                taskRequestBody = {plan: "yearly"}
+                await expect(checkout(event)).resolves.toEqual({url: "https://checkout.example/pro"})
+                expect(create).toHaveBeenLastCalledWith(expect.objectContaining({productId: config.creemProProductId}))
+
+                await db.users.updateOne({_id: userId}, {$set: {creemSubscriptionStatus: "active"}, $unset: {creemCheckoutId: "", creemCheckoutStartedAt: ""}})
+                taskRequestBody = {plan: "lifetime"}
+                await expect(checkout(event)).resolves.toEqual({url: "https://checkout.example/pro"})
+                expect(create).toHaveBeenLastCalledWith(expect.objectContaining({productId: "prod-lifetime", successUrl: expect.stringContaining("/account?checkout=success&plan=lifetime")}))
+
+                await db.users.updateOne({_id: userId}, {$set: {creemLifetimeOrderId: "ord-pro", creemSubscriptionStatus: "canceled"}, $unset: {creemCheckoutId: "", creemCheckoutStartedAt: ""}})
+                taskRequestBody = {plan: "yearly"}
+                await expect(checkout(event)).rejects.toMatchObject({statusCode: 409})
+                taskRequestBody = {plan: "lifetime"}
+                await expect(checkout(event)).rejects.toMatchObject({statusCode: 409})
+                expect(create).toHaveBeenCalledTimes(2)
+            } finally {
+                taskRequestBody = {}
+                config.creemLifetimeProductId = originalLifetimeProduct
+                create.mockRestore()
+            }
+        })
+
         test("a subscription stored after the check blocks the deletion reservation", async () => {
             const userId = await createUser({creemSubscriptionStatus: "canceled"})
             const db = await collections()

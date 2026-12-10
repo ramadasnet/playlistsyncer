@@ -10,7 +10,7 @@ export interface SessionUser {
     displayName: string
     avatarUrl?: string
     weeklySyncSummaryEnabled: boolean
-    billing?: {hasCustomer: boolean; status?: string; canSubscribe: boolean}
+    billing?: {hasCustomer: boolean; status?: string; lifetimePro: boolean; canSubscribe: boolean; canBuyLifetime: boolean}
 }
 
 // Connected provider account summary.

@@ -50,6 +50,7 @@ const serverConfigSchema = z.object({
     creemApiKey: optionalCredential,
     creemWebhookSecret: optionalCredential,
     creemProProductId: optionalCredential,
+    creemLifetimeProductId: optionalCredential,
     creemServer: z.enum(["test", "prod"]),
     googleClientId: optionalCredential,
     googleClientSecret: optionalCredential,
@@ -116,6 +117,7 @@ export const serverConfigPaths = {
     creemApiKey: "creem.apiKey",
     creemWebhookSecret: "creem.webhookSecret",
     creemProProductId: "creem.proProductId",
+    creemLifetimeProductId: "creem.lifetimeProductId",
     creemServer: "creem.server",
     googleClientId: "google.clientId",
     googleClientSecret: "google.clientSecret",
@@ -238,7 +240,7 @@ export function checkStartupConfig(config: ServerConfig, role: "website" | "jobs
     if (!isPublicAppOrigin(config.appUrl)) {
         errors.push(`${serverConfigKeys.appUrl} must be the public https origin, not ${config.appUrl}`)
     }
-    if ((config.creemApiKey || config.creemWebhookSecret || config.creemProProductId) && !isCreemConfigured(config)) {
+    if ((config.creemApiKey || config.creemWebhookSecret || config.creemProProductId || config.creemLifetimeProductId) && !isCreemConfigured(config)) {
         warnings.push("Creem subscriptions are disabled: configure creem.apiKey, creem.webhookSecret, and creem.proProductId together")
     }
     if (!config.smtpHost) {
