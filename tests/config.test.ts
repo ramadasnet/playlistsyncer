@@ -60,9 +60,9 @@ describe("server configuration", () => {
     })
 
     test("uses the configured application origin", () => {
-        expect(getEnvironmentConfig({PLS_app_url: "https://dev.playlistsyncer.com"}).appUrl).toBe("https://dev.playlistsyncer.com")
-        expect(parseServerConfig({appUrl: "https://dev.playlistsyncer.com/"}).appUrl).toBe("https://dev.playlistsyncer.com")
-        expect(() => parseServerConfig({appUrl: "https://dev.playlistsyncer.com/base"})).toThrow()
+        expect(getEnvironmentConfig({PLS_app_url: "https://app.example.com"}).appUrl).toBe("https://app.example.com")
+        expect(parseServerConfig({appUrl: "https://app.example.com/"}).appUrl).toBe("https://app.example.com")
+        expect(() => parseServerConfig({appUrl: "https://app.example.com/base"})).toThrow()
     })
 
     test("reads defaults from settings.json and settings.<NODE_ENV>.json, with PLS_ overrides", () => {
