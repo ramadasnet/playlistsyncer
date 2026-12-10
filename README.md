@@ -192,7 +192,7 @@ Some of the environment variables are optional, and will dictate which features 
 Set `PLS_spotify_clientId` and `PLS_spotify_clientSecret` to the credentials of one Spotify Web API app. Register this exact redirect URI:
 
 ```text
-https://playlistsyncer.com/api/auth/spotify/callback
+${PLS_app_url}/api/auth/spotify/callback
 ```
 
 If upgrading from a credential pool, use its first app to keep existing authorizations for that app working. Listeners who authorized a different app must sign in with Spotify again (or link it from Account if signed in with a different provider).
