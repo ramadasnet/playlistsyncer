@@ -9,7 +9,7 @@ const syncIntervalMinutes = Number(readSetting("sync.intervalMinutes") || defaul
 
 export default defineNuxtConfig({
     compatibilityDate: "2025-07-15",
-    ignore: ["admin/**", "extension/**"],
+    ignore: ["admin/**"],
     app: {
         head: {
             htmlAttrs: {lang: "en"},
@@ -57,7 +57,7 @@ export default defineNuxtConfig({
     },
     typescript: {
         strict: true,
-        tsConfig: {exclude: ["../admin/**", "../extension/**"]},
+        tsConfig: {exclude: ["../admin/**"]},
         // Skip the persistent vue-tsc watcher during `nuxt dev` / `nuxt build`.
         // Typecheck with `bun run typecheck` or `bun run check` instead.
         typeCheck: false

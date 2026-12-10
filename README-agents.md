@@ -1,6 +1,6 @@
 # PlaylistSyncer — agent briefing
 
-Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundCloud, Apple Music, Amazon). One repo ships three processes — user site, admin site, scheduled-jobs worker — plus a browser extension.
+Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundCloud, Apple Music, Amazon). One repo ships three processes: user site, admin site, and scheduled-jobs worker.
 
 ## Stack
 
@@ -9,7 +9,6 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 - oauth4webapi for provider OAuth; PM2 runs production (`ecosystem.config.cjs`: `playlistsyncer` + `playlistsyncer-jobs`)
 - Tests: `bun test` (`tests/`); typecheck: `nuxt typecheck` (vue-tsc); Prettier via `format`/`format:check`
 - `admin/` — separate Nuxt app (own `package.json`, `nuxt.config.ts`, `Dockerfile`); not part of the consumer build
-- `extension/` — Chrome/Firefox extension, built by `extension/build.ts` → `extension/dist/*.zip`
 
 ## Commands
 
@@ -19,7 +18,6 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 - verify: `bun run check` (= `make check`: typecheck + tests) — what `ci.yml` runs on PRs/master
 - DB only: `make db` — `docker compose up -d mongodb`
 - migrations: `bun run migrate` — `scripts/migrate.ts`
-- extension: `bun run extension:build` / `bun run extension:typecheck` (`tsc -p extension`)
 - prod (PM2): `make pm2-deploy` (install+build+reload) · `pm2-start` · `pm2-stop` · `pm2-logs`
 - deps+version: `make update` — `bun update` + date-version `YY.WWD.1HHMM`
 
@@ -35,7 +33,8 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 ## Corner cases
 
 - `PLS_app_safeMode=true` blocks all writes to music providers and logs what would change
-- Spotify dev-app quota: `PLS_spotify_credentials` accepts a comma-separated `id:secret` pool; rollover per `PLS_spotify_maxUsersPerApp`
+- Spotify OAuth uses `PLS_spotify_clientId` and `PLS_spotify_clientSecret`.
+- Creem subscriptions are optional. Configure the API key, recurring product ID, and webhook signing secret together; see [Subscriptions](README.md#subscriptions-creem).
 - Firestore-with-Mongo-compat URIs need `loadBalanced=true&tls=true&retryWrites=false` (+`authMechanism=MONGODB-OIDC` on GCP) — see `.env.example`
 - Keep `PLS_app_shutdownTimeoutSeconds` below PM2 `kill_timeout` (10 s) or in-flight syncs get marked failed
 - `nuxt dev` runs with `--no-fork` + preload; forking would skip Infisical loading
@@ -43,4 +42,4 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 
 ## Pointers
 
-- `README.md` — sync semantics (two-way/one-way/full), TTL/lease model, provider quirks, full env reference · `extension/README.md` — extension internals · `REVIEW.md` — PR review-bot instructions
+- `README.md` — sync semantics (two-way/one-way/full), TTL/lease model, provider quirks, full env reference · `REVIEW.md` — PR review-bot instructions

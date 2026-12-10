@@ -1,6 +1,6 @@
 # PlaylistSyncer
 
-An open-source service that allows users to sync their playlists among multiple music providers. All features are completely free.
+An open-source service that allows users to sync their playlists among multiple music providers. All sync features are free; an optional subscription helps support the service.
 
 - Two-way sync: changes made to a playlist on one service will also update the playlist on the other service.
 - One-way sync: one provider acts as the master, and the playlist on the other provider is a mirror of the master.
@@ -24,7 +24,7 @@ MongoDB-compatible database hold:
 - synchronization tasks, account-level playlist mappings, leases, and next-run times
 - playlist baselines and synchronization run history
 
-Indexes enforce unique users, provider identities, sessions, OAuth states, and snapshots. TTL indexes remove sessions, OAuth transactions, extension authorization codes, and search misses when `expiresAt` passes, and sync runs after 180 days. The `sync-cleanup` job deletes sync runs sooner (after 3 months by default), deletes those same expired documents on its schedule, and removes inactive accounts without sync tasks, see [Scheduled jobs](#scheduled-jobs). When the database user cannot create TTL indexes, that job is what removes the expired documents.
+Indexes enforce unique users, provider identities, sessions, OAuth states, and snapshots. TTL indexes remove sessions, OAuth transactions, and search misses when `expiresAt` passes, and sync runs after 180 days. The `sync-cleanup` job deletes sync runs sooner (after 3 months by default), deletes those same expired documents on its schedule, and removes inactive accounts without sync tasks, see [Scheduled jobs](#scheduled-jobs). When the database user cannot create TTL indexes, that job is what removes the expired documents.
 
 ## Synchronization Steps
 
@@ -103,16 +103,6 @@ The service has no manual registration process. Instead, users are registered as
 
 An already authenticated user may explicitly link another provider account, but only one account per provider. Sessions are opaque, server-stored, and delivered in secure HTTP-only cookies.
 
-### Browser extension
-
-Spotify and Amazon Music do not approve new API integrations, so the PlaylistSyncer extension for Chrome and Firefox (in `extension/`) runs their provider requests in the user's own browser, with the music service sign-in that the browser already has. Provider cookies and tokens never leave the browser; the server only receives playlists and tracks.
-
-- **Linking:** the extension opens `/extension/connect` through the browser's web auth flow (OAuth 2.0 authorization code with PKCE `S256`). The signed-in user clicks Allow, and the extension exchanges the one-time code at `POST /api/extension/token` for an opaque bearer token. Only the hash of the code and of the token is stored, and the redirect URL must exactly match one in `PLS_app_extensionRedirectUris`.
-- **Accounts:** each poll reports the provider sessions found in the browser. The server adds them as provider accounts connected through the extension, unless the user already connected that provider with OAuth. These accounts cannot be used to sign in.
-- **Commands:** sync code calls the same provider adapter interface. For extension accounts, the adapter queues commands that the extension picks up with `POST /api/extension/poll` and answers with `POST /api/extension/results`. The queue is in memory, so the website must run as a single instance.
-- **Scheduling:** tasks that use an extension account are marked as running in the browser, and the jobs process skips them. The extension asks the website to start due tasks at most every 30 minutes, and only while the system has been idle or locked for a minute. Polling stays live while a sync runs, while the website is the active tab, or right after the extension popup is used, so manual runs and task creation still work right away; otherwise the extension sleeps. The website shows these tasks and accounts with a "Runs in your browser" badge and the extension's online status.
-- **Building:** `bun run extension:build` writes the Chrome and Firefox builds, and `bun run extension:typecheck` checks the extension code.
-
 ## Rate limits
 
 The music providers have strict rate limits, and these are set via environment variables per provider.
@@ -158,8 +148,8 @@ Settings are loaded with SetMeUp. `settings.json` holds the production defaults 
 | `PLS_smtp_password`                   | SMTP authentication password. Falls back to `CLOUDFLARE_API_TOKEN` when host and user are the Cloudflare defaults.                          | Unset                                                                               |
 | `PLS_smtp_from`                       | Sender name and address for outgoing mail.                                                                                                  | `info@playlistsyncer.com`                                                           |
 | `PLS_sync_intervalMinutes`            | Minutes after a successful sync until the next automatic run is due; also controls the public cadence label. Must be a positive integer.    | `720` (12 hours)                                                                    |
-| `PLS_spotify_credentials`             | Comma-separated Spotify `clientId:clientSecret` pairs, in app selection order.                                                              | Unset                                                                               |
-| `PLS_spotify_maxUsersPerApp`          | Registered users per Spotify app before new registrations move to the next configured pair.                                                 | `5`                                                                                 |
+| `PLS_spotify_clientId`                | Spotify Web API client ID.                                                                                                                  | Unset                                                                               |
+| `PLS_spotify_clientSecret`            | Spotify Web API client secret.                                                                                                              | Unset                                                                               |
 | `PLS_google_clientId`                 | Google OAuth client ID for YouTube.                                                                                                         | Unset                                                                               |
 | `PLS_google_clientSecret`             | Google OAuth client secret for YouTube.                                                                                                     | Unset                                                                               |
 | `PLS_tidal_clientId`                  | TIDAL OAuth client ID.                                                                                                                      | Unset                                                                               |
@@ -173,7 +163,6 @@ Settings are loaded with SetMeUp. `settings.json` holds the production defaults 
 | `PLS_amazon_clientId`                 | Login with Amazon client ID.                                                                                                                | Unset                                                                               |
 | `PLS_amazon_clientSecret`             | Login with Amazon client secret.                                                                                                            | Unset                                                                               |
 | `PLS_amazon_musicApiBaseUrl`          | Reserved endpoint for an approved Amazon Music partner API.                                                                                 | Unset                                                                               |
-| `PLS_app_extensionRedirectUris`       | Comma-separated redirect URLs of the published browser extensions; setting it turns the browser extension on.                               | Unset; the browser extension is off                                                 |
 | `PLS_spotify_maxRequestsPerMinute`    | Shared Spotify request pacing; `0` disables pacing.                                                                                         | `120`                                                                               |
 | `PLS_youtube_maxRequestsPerMinute`    | Shared YouTube request pacing; `0` disables pacing.                                                                                         | `300`                                                                               |
 | `PLS_tidal_maxRequestsPerMinute`      | Shared TIDAL request pacing; `0` disables pacing.                                                                                           | `60`                                                                                |
@@ -200,21 +189,13 @@ Some of the environment variables are optional, and will dictate which features 
 
 ### Spotify
 
-Create a Spotify Web API app and set `PLS_spotify_credentials` to its `clientId:clientSecret` pair. For multiple apps, separate the pairs with commas:
-
-```dotenv
-PLS_spotify_credentials=client-id-1:client-secret-1,client-id-2:client-secret-2
-```
-
-The first pair is the default app. New registrations move to the next pair once an app reaches `PLS_spotify_maxUsersPerApp` (default `5`); returning users keep their assigned app. Without any pairs, Spotify is disabled.
-
-The separate `PLS_SPOTIFY_CLIENT_ID` and `PLS_SPOTIFY_CLIENT_SECRET` settings are no longer read. When upgrading, put that existing pair first in `PLS_spotify_credentials`, followed by any additional apps. Keep the same client IDs and secrets so existing accounts can still log in and refresh tokens; legacy accounts without an app assignment use the first pair.
-
-Register this redirect URI exactly in every Spotify app:
+Set `PLS_spotify_clientId` and `PLS_spotify_clientSecret` to the credentials of one Spotify Web API app. Register this exact redirect URI:
 
 ```text
 ${PLS_app_url}/api/auth/spotify/callback
 ```
+
+If upgrading from a credential pool, use its first app to keep existing authorizations for that app working. Listeners who authorized a different app must sign in with Spotify again (or link it from Account if signed in with a different provider).
 
 Scopes requested: `user-read-email`, `playlist-read-private`, `playlist-read-collaborative`, `playlist-modify-private`, and `playlist-modify-public`. Current Spotify policy may require Premium and development-mode user allowlisting during testing.
 
@@ -287,7 +268,7 @@ Apple does not publish a request cap; `PLS_apple_maxRequestsPerMinute` paces thi
 
 ### Amazon
 
-**Amazon Music is currently not approving new integrations via the API, so this has NOT been tested with PlaylistSyncer yet!** Users can connect Amazon Music through the [browser extension](#browser-extension) instead.
+**Amazon Music is currently not approving new integrations via the API, so this has NOT been tested with PlaylistSyncer yet!**
 
 Supply Login with Amazon values in `PLS_amazon_clientId` and `PLS_amazon_clientSecret`, with this exact return URL:
 
@@ -410,7 +391,15 @@ That runs `bun install --frozen-lockfile`, `bun run build`, and `pm2 reload ecos
 
 Put a reverse proxy (nginx, Caddy, etc.) in front of the website port. Leave the jobs port on localhost; it serves health checks and manual job triggers.
 
+## Subscriptions (Creem)
+
+Set `PLS_creem_apiKey`, `PLS_creem_webhookSecret`, and `PLS_creem_proProductId` to enable subscriptions. Use a recurring Creem product. Set `PLS_creem_server=test` for the sandbox or `prod` for live charges (the defaults in development and production, respectively). You can also set these values in Admin or supply the equivalent Infisical settings.
+
+In Creem, register the webhook at `https://playlistsyncer.com/api/webhooks/creem` (or your deployment's public origin) for `checkout.completed` and subscription events. Use the signing secret for that endpoint. Confirmed-email users can subscribe from **Account** and manage or cancel in Creem's hosted portal. Subscriptions do not gate any sync features.
+
 ## Scheduled jobs
+
+The `subscription-sync` job reconciles subscription status and payment dates daily at 04:30 UTC. It skips reconciliation when Creem is not configured.
 
 Scheduled work runs inside the jobs process (`bun run jobs`), not in the website process. On startup that process reads `jobs.json` from the project root and runs each entry on its own UTC cron schedule. The same jobs stay available as authenticated HTTP endpoints, so you can still trigger one by hand.
 
@@ -420,16 +409,17 @@ Scheduled work runs inside the jobs process (`bun run jobs`), not in the website
 | --------------------- | ------------------------------------------------------------------------------ | -------------------------------------- |
 | `sync-due`            | Up to `limit` sync tasks whose `nextRunAt` is due (default 10, maximum 100)    | `limit`                                |
 | `weekly-sync-summary` | Weekly playlist summaries for up to `limit` accounts (default 25, maximum 100) | `limit`                                |
+| `subscription-sync`   | Reconciles Creem subscription status and payment dates                         | None                                   |
 | `sync-task`           | One synchronization task                                                       | `id` (required): the task's MongoDB id |
 | `sync-cleanup`        | Deletes expired documents, old sync runs, and inactive users without tasks     | See below                              |
 
-`schedule` is a 5-field cron expression (`minute hour day month weekday`) evaluated in UTC, or one of `@hourly`, `@daily`, `@weekly`, and `@monthly`. When both day-of-month and weekday are restricted, the job runs if either matches. A job that is still running when its next tick arrives is skipped until it finishes. The committed file runs `sync-due` at the top of every hour, `weekly-sync-summary` at 15 minutes past every hour, and `sync-cleanup` every Sunday and Wednesday at 05:00 UTC.
+`schedule` is a 5-field cron expression (`minute hour day month weekday`) evaluated in UTC, or one of `@hourly`, `@daily`, `@weekly`, and `@monthly`. When both day-of-month and weekday are restricted, the job runs if either matches. A job that is still running when its next tick arrives is skipped until it finishes. The committed file runs `sync-due` at the top of every hour, `weekly-sync-summary` at 15 minutes past every hour, `subscription-sync` daily at 04:30 UTC, and `sync-cleanup` every Sunday and Wednesday at 05:00 UTC.
 
 `PLS_sync_intervalMinutes` sets how long after a successful sync that task becomes due again. The cron expression only decides how often the jobs process looks for due work. Hourly is enough for the default 720-minute interval. Weekly summaries can run hourly too: each opted-in account is due only every seven days, and a call with no changes does not send mail.
 
 If `jobs.json` is missing, the process still serves the HTTP endpoints and does not run jobs on its own. An invalid file stops startup.
 
-`sync-cleanup` deletes expired sessions, OAuth transactions, extension authorization codes, and search misses, and sync runs older than 180 days even when `runRetentionMonths` is longer. It only warns or deletes users who have no sync tasks. A login updates the user's `lastLoginAt` and cancels a pending deletion. Parameters:
+`sync-cleanup` deletes expired sessions, OAuth transactions, and search misses, and sync runs older than 180 days even when `runRetentionMonths` is longer. It only warns or deletes users who have no sync tasks. A login updates the user's `lastLoginAt` and cancels a pending deletion. Parameters:
 
 | Parameter            | Default | What it does                                                                                   |
 | -------------------- | ------- | ---------------------------------------------------------------------------------------------- |
@@ -458,7 +448,8 @@ A single task can be run with `POST /api/jobs/sync-task/:id` and the same bearer
 Website process:
 
 - `GET /api/health`: HTTP 200 with `status: "ok"` only when MongoDB accepts a connection check; HTTP 503 with `status: "unhealthy"` otherwise
-- `POST /api/extension/token`, `POST /api/extension/poll`, `POST /api/extension/results`, `GET /api/extension/me`, `POST /api/extension/disconnect`: browser extension endpoints, authenticated with the extension's bearer token
+- `POST /api/billing/checkout` and `POST /api/billing/portal`: authenticated endpoints that open hosted Creem checkout and billing management
+- `POST /api/webhooks/creem`: Creem-signed subscription updates
 
 Jobs process (`PLS_jobs_port`):
 
@@ -467,6 +458,7 @@ Jobs process (`PLS_jobs_port`):
 - `POST /api/jobs/sync-task/:id`: authenticated run of one task
 - `POST /api/jobs/weekly-sync-summary`: authenticated weekly sync summary emails
 - `POST /api/jobs/sync-cleanup`: authenticated cleanup of old sync runs, other expired documents, and inactive users, with the default parameters
+- `POST /api/jobs/subscription-sync`: authenticated Creem subscription reconciliation
 
 ## Deployment notes
 
@@ -478,10 +470,10 @@ On `SIGTERM` or `SIGINT`, the website answers new requests with 503. The jobs se
 
 ### Updating an existing installation
 
-Before replacing an older installation, cancel any renewing subscriptions directly in the former payment provider's dashboard and disable its webhook. Removing application billing code does not stop external recurring charges. Remove the old payment, promotion, and development-access secrets from your deployment environment.
+Back up the database and stop the website, admin, and jobs processes. Configure the single Spotify app as described above, then run `bun run migrate` from the new source checkout before restarting. The migration pauses tasks tied to removed browser connections, removes their obsolete accounts and authorization data, and clears old Spotify client assignments. It preserves playlists, run history, and Creem billing data. A paused browser task keeps its claim on its provider pair and on the playlists it writes, so a replacement full sync or playlist sync is refused (HTTP 409) while it exists. To replace one, delete the paused task first, then connect the provider through OAuth if available and create a new task. Deleting the task leaves its playlists on the providers but removes its run history.
 
-Back up the database and stop the website, admin, and jobs processes before running `bun run migrate` from the new source checkout with the intended MongoDB configuration. This explicit command removes obsolete user billing fields and the webhook-event collection, resumes tasks locked by the former access restrictions, and shortens old weekly schedules to the shared cadence. Tasks paused by users, playlists, provider credentials, and run history are retained. Migrations are recorded in `migrations` only after successful completion and can be retried after failure; they do not run during application startup.
+If a previous release already removed local Creem records, enable the same Creem product and run `subscription-sync` to link existing subscriptions from Creem before accepting new checkouts. The job uses existing customer links, checkout metadata, or a single matching email. Review unmatched subscriptions in Creem; updating the application does not stop recurring charges.
 
-For rollback, keep all processes stopped, restore the pre-migration database backup (including its migration records), and return to the matching application version. Do not re-enable external charging automatically. Fresh development databases do not require this cleanup.
+Migrations record completion only after successful writes and can be retried. To roll back, stop all processes, restore the pre-migration database backup (including migration records), and return to the matching application version. Fresh databases do not need this migration.
 
 If using PM2 in production: PM2's `kill_timeout` in `ecosystem.config.cjs` is 10 seconds; keep `PLS_app_shutdownTimeoutSeconds` below that.

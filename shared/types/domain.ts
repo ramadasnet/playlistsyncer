@@ -95,18 +95,37 @@ export interface UserDocument {
     emailConfirmationSentAt?: Date
     displayName: string
     avatarUrl?: string
+    creemCustomerId?: string
+    creemSubscriptionId?: string
+    creemSubscriptionStatus?: string
+    creemSubscriptionUpdatedAt?: Date
+    creemLastTransactionDate?: Date
+    creemNextTransactionDate?: Date
+    creemCurrentPeriodStartDate?: Date
+    creemCurrentPeriodEndDate?: Date
+    creemCanceledAt?: Date
+    // Set when a Creem checkout opens and cleared when it completes or expires, so the account is not deleted under a payment in flight.
+    creemCheckoutId?: string
+    creemCheckoutStartedAt?: Date
     weeklySyncSummaryEnabled?: boolean
     weeklySyncSummarySentAt?: Date
     weeklySyncSummaryLeaseExpiresAt?: Date
     lastLoginAt?: Date
-    // Spotify app client ID under which this user registered or linked, so its slot is counted against the app limit.
-    spotifyClientId?: string
     // Set when the inactive account warning was sent; cleared on the next login.
     inactivityWarningSentAt?: Date
     // Set while an account deletion runs so a task insert from another process can refuse; cleared on failure.
     deletionStartedAt?: Date
     createdAt: Date
     updatedAt: Date
+}
+
+// Deduplication record for a verified billing webhook event.
+export interface WebhookEventDocument {
+    _id?: ObjectId
+    eventId: string
+    type: string
+    status?: "processing" | "processed" | "failed"
+    processedAt: Date
 }
 
 // Versioned encrypted secret payload.
@@ -125,45 +144,15 @@ export interface ProviderAccountDocument {
     email?: string
     emailVerified: boolean
     displayName: string
-    // Absent on accounts connected through the browser extension, which keeps the provider session in the user's browser.
-    accessToken?: EncryptedValue
+    accessToken: EncryptedValue
     refreshToken?: EncryptedValue
     tokenExpiresAt?: Date
     // Apple Music only: the MusicKit user token authorized in the browser after Sign in with Apple, and its storefront.
     musicUserToken?: EncryptedValue
     storefront?: string
     scopes: string[]
-    // OAuth client ID that issued the tokens, needed because Spotify rotates through a pool of app credentials.
-    oauthClientId?: string
-    // "extension" when the browser extension runs this account's provider requests. Such accounts use externalAccountId "browser:<userId>:<provider>" so they never match a provider login.
-    connection?: "extension"
-    // The provider's own user ID reported by the browser extension.
-    extensionAccountId?: string
     connectedAt: Date
     updatedAt: Date
-}
-
-// A browser extension linked to a user, identified by the hash of its bearer token.
-export interface ExtensionClientDocument {
-    _id?: ObjectId
-    userId: ObjectId
-    tokenHash: string
-    browser: "chrome" | "firefox"
-    version?: string
-    lastSeenAt?: Date
-    createdAt: Date
-}
-
-// One-time authorization code issued to a browser extension during linking, bound to its PKCE challenge and redirect URI.
-export interface ExtensionAuthCodeDocument {
-    _id?: ObjectId
-    userId: ObjectId
-    codeHash: string
-    codeChallenge: string
-    redirectUri: string
-    browser: "chrome" | "firefox"
-    expiresAt: Date
-    createdAt: Date
 }
 
 // Hashed browser session with its expiry.
@@ -186,8 +175,6 @@ export interface OAuthTransactionDocument {
     redirectAfter: string
     // Sign in with Apple posts the user's name once, to the callback, and never puts it in the ID token.
     displayNameHint?: string
-    // Spotify credentials picked for this flow must be used again on the callback's code exchange.
-    oauthClientId?: string
     expiresAt: Date
     createdAt: Date
 }
@@ -236,8 +223,6 @@ export interface SyncTaskDocument {
     consecutiveFailures?: number
     leaseId?: string
     leaseExpiresAt?: Date
-    // One of the accounts is connected through the browser extension, so the task only runs while that browser is online.
-    browserExtension?: boolean
     createdAt: Date
     updatedAt: Date
 }

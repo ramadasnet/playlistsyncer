@@ -9,17 +9,6 @@ import {readSetting, settingEnvName} from "./settings"
 const optionalCredential = z.preprocess((value) => (value === "" ? undefined : value), z.string().min(1).optional())
 // A PEM key kept on one line in .env or a secret store uses literal \n separators.
 const optionalPrivateKey = optionalCredential.transform((value) => value?.replace(/\\n/g, "\n"))
-// Exact redirect URIs of the published browser extensions, such as https://<extension-id>.chromiumapp.org/.
-const urlList = z.preprocess(
-    (value) =>
-        typeof value === "string"
-            ? value
-                  .split(",")
-                  .map((url) => url.trim())
-                  .filter(Boolean)
-            : value,
-    z.array(z.url({protocol: /^https$/}))
-)
 // User event webhooks may point at internal receivers, so plain http is allowed.
 const webhookUrlList = z.preprocess(
     (value) =>
@@ -30,21 +19,6 @@ const webhookUrlList = z.preprocess(
                   .filter(Boolean)
             : value,
     z.array(z.url({protocol: /^https?$/}))
-)
-// Spotify app credentials as clientId:clientSecret pairs, comma-separated and in selection order.
-const spotifyCredentialPairs = z.preprocess(
-    (value) =>
-        typeof value === "string"
-            ? value
-                  .split(",")
-                  .map((pair) => pair.trim())
-                  .filter(Boolean)
-                  .map((pair) => {
-                      const separator = pair.indexOf(":")
-                      return {clientId: pair.slice(0, separator < 0 ? undefined : separator).trim(), clientSecret: (separator < 0 ? "" : pair.slice(separator + 1)).trim()}
-                  })
-            : value,
-    z.array(z.object({clientId: z.string().min(1), clientSecret: z.string().min(1)}))
 )
 const port = z.coerce.number().int().min(1).max(65535)
 const booleanFlag = z.preprocess((value) => {
@@ -71,8 +45,12 @@ const serverConfigSchema = z.object({
     sessionSecret: optionalCredential,
     tokenEncryptionKey: optionalCredential,
     schedulerSecret: optionalCredential,
-    spotifyCredentials: spotifyCredentialPairs,
-    spotifyMaxUsersPerApp: z.coerce.number().int().min(1),
+    spotifyClientId: optionalCredential,
+    spotifyClientSecret: optionalCredential,
+    creemApiKey: optionalCredential,
+    creemWebhookSecret: optionalCredential,
+    creemProProductId: optionalCredential,
+    creemServer: z.enum(["test", "prod"]),
     googleClientId: optionalCredential,
     googleClientSecret: optionalCredential,
     amazonClientId: optionalCredential,
@@ -101,7 +79,6 @@ const serverConfigSchema = z.object({
     smtpFrom: optionalCredential,
     cloudflareApiToken: optionalCredential,
     safeMode: booleanFlag,
-    extensionRedirectUris: urlList,
     userWebhookUrls: webhookUrlList,
     // Seconds a stopping process waits for in-flight sync runs; keep it below the container's stop grace period.
     shutdownTimeoutSeconds: z.coerce.number().int().min(1)
@@ -134,8 +111,12 @@ export const serverConfigPaths = {
     sessionSecret: "security.sessionSecret",
     tokenEncryptionKey: "security.tokenEncryptionKey",
     schedulerSecret: "security.schedulerSecret",
-    spotifyCredentials: "spotify.credentials",
-    spotifyMaxUsersPerApp: "spotify.maxUsersPerApp",
+    spotifyClientId: "spotify.clientId",
+    spotifyClientSecret: "spotify.clientSecret",
+    creemApiKey: "creem.apiKey",
+    creemWebhookSecret: "creem.webhookSecret",
+    creemProProductId: "creem.proProductId",
+    creemServer: "creem.server",
     googleClientId: "google.clientId",
     googleClientSecret: "google.clientSecret",
     amazonClientId: "amazon.clientId",
@@ -164,7 +145,6 @@ export const serverConfigPaths = {
     smtpFrom: "smtp.from",
     cloudflareApiToken: "cloudflare.apiToken",
     safeMode: "app.safeMode",
-    extensionRedirectUris: "app.extensionRedirectUris",
     userWebhookUrls: "app.userWebhookUrls",
     shutdownTimeoutSeconds: "app.shutdownTimeoutSeconds"
 } as const
@@ -184,6 +164,10 @@ export function getEnvironmentConfig(env: Record<string, string | undefined> = p
 // Keep synchronous consumers on the last validated configuration.
 export function getServerConfig(): ServerConfig {
     return (cachedConfig ??= parseServerConfig(getEnvironmentConfig()))
+}
+
+export function isCreemConfigured(config = getServerConfig()): boolean {
+    return Boolean(config.creemApiKey && config.creemWebhookSecret && config.creemProProductId)
 }
 
 // Unspecified, private, shared (CGNAT), loopback, and link-local ranges cannot be a public origin.
@@ -253,6 +237,9 @@ export function checkStartupConfig(config: ServerConfig, role: "website" | "jobs
     }
     if (!isPublicAppOrigin(config.appUrl)) {
         errors.push(`${serverConfigKeys.appUrl} must be the public https origin, not ${config.appUrl}`)
+    }
+    if ((config.creemApiKey || config.creemWebhookSecret || config.creemProProductId) && !isCreemConfigured(config)) {
+        warnings.push("Creem subscriptions are disabled: configure creem.apiKey, creem.webhookSecret, and creem.proProductId together")
     }
     if (!config.smtpHost) {
         warnings.push(

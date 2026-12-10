@@ -1,7 +1,8 @@
 import {IncomingMessage, ServerResponse} from "node:http"
 import {Socket} from "node:net"
 import {randomBytes} from "node:crypto"
-import {afterAll, beforeEach, describe, expect, spyOn, test} from "bun:test"
+import {afterAll, beforeAll, beforeEach, describe, expect, spyOn, test} from "bun:test"
+import {Checkouts} from "creem/sdk/checkouts.js"
 import {createError, createEvent, getCookie} from "h3"
 import {ObjectId} from "mongodb"
 import type {Provider, SyncTaskDocument, UserDocument} from "../shared/types/domain"
@@ -179,6 +180,75 @@ describe.skipIf(!mongoUri)("disconnecting providers and deleting accounts agains
         await expect(deleteUserAccount((await db.users.findOne({_id: userId}))!)).rejects.toMatchObject({statusCode: 409})
         expect(await db.providerAccounts.countDocuments({userId})).toBe(2)
         expect((await db.users.findOne({_id: userId}))?.deletionStartedAt).toBeUndefined()
+    })
+
+    describe("with a Creem checkout", () => {
+        const creem = {apiKey: config.creemApiKey, webhookSecret: config.creemWebhookSecret, productId: config.creemProProductId}
+        let checkoutStatus = "pending"
+        let retrieve: ReturnType<typeof spyOn<Checkouts, "retrieve">>
+
+        beforeAll(() => {
+            retrieve = spyOn(Checkouts.prototype, "retrieve").mockImplementation(async () => ({status: checkoutStatus}) as Awaited<ReturnType<Checkouts["retrieve"]>>)
+        })
+
+        beforeEach(() => {
+            Object.assign(config, {creemApiKey: "creem-test-key", creemWebhookSecret: "creem-test-secret", creemProProductId: "creem-test-product"})
+            retrieve.mockClear()
+        })
+
+        afterAll(() => {
+            retrieve.mockRestore()
+            Object.assign(config, {creemApiKey: creem.apiKey, creemWebhookSecret: creem.webhookSecret, creemProProductId: creem.productId})
+        })
+
+        test("refuses to delete a user while their checkout can still be paid", async () => {
+            checkoutStatus = "completed"
+            const userId = await createUser({creemCheckoutId: "ch-open", creemCheckoutStartedAt: new Date()})
+            const db = await collections()
+
+            await expect(deleteUserAccount((await db.users.findOne({_id: userId}))!)).rejects.toMatchObject({statusCode: 409})
+            expect(retrieve).toHaveBeenCalledWith("ch-open")
+            const user = await db.users.findOne({_id: userId})
+            expect(user?.creemCheckoutId).toBe("ch-open")
+            expect(user?.deletionStartedAt).toBeUndefined()
+        })
+
+        test("deletes the user once Creem reports the checkout expired", async () => {
+            checkoutStatus = "expired"
+            const userId = await createUser({creemCheckoutId: "ch-expired", creemCheckoutStartedAt: new Date()})
+            const db = await collections()
+
+            await deleteUserAccount((await db.users.findOne({_id: userId}))!)
+            expect(await db.users.countDocuments({_id: userId})).toBe(0)
+        })
+
+        test("a subscription stored after the check blocks the deletion reservation", async () => {
+            const userId = await createUser({creemSubscriptionStatus: "canceled"})
+            const db = await collections()
+            const user = (await db.users.findOne({_id: userId}))!
+            // The billing webhook runs in another process, so the per-user lock cannot hold it back.
+            const realCollections = data.collections
+            let reads = 0
+            const collectionsSpy = spyOn(data, "collections").mockImplementation(async () => {
+                const handles = await realCollections()
+                const findOne = handles.users.findOne.bind(handles.users)
+                handles.users.findOne = (async (...args: Parameters<typeof findOne>) => {
+                    const found = await findOne(...args)
+                    if (++reads === 1) await db.users.updateOne({_id: userId}, {$set: {creemSubscriptionId: "sub-1", creemSubscriptionStatus: "active"}})
+                    return found
+                }) as typeof handles.users.findOne
+                return handles
+            })
+            try {
+                await expect(deleteUserAccount(user)).rejects.toMatchObject({statusCode: 409, statusMessage: expect.stringContaining("Cancel your subscription")})
+            } finally {
+                collectionsSpy.mockRestore()
+            }
+            expect(reads).toBeGreaterThan(1)
+            const stored = await db.users.findOne({_id: userId})
+            expect(stored?.creemSubscriptionStatus).toBe("active")
+            expect(stored?.deletionStartedAt).toBeUndefined()
+        })
     })
 
     test("two concurrent disconnects keep one sign-in account", async () => {

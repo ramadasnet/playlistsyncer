@@ -124,6 +124,8 @@ describe.skipIf(!mongoUri)("sync cleanup against MongoDB", () => {
         const noEmail = await createUser({lastLoginAt: longAgo})
         const toWarn = await createUser({email: `warn-${new ObjectId()}@example.com`, lastLoginAt: longAgo})
         const loggedInRecently = await createUser({email: `active-${new ObjectId()}@example.com`, lastLoginAt: recent})
+        const subscriber = await createUser({email: `subscriber-${new ObjectId()}@example.com`, lastLoginAt: longAgo, creemSubscriptionStatus: "active"})
+        const warnedSubscriber = await createUser({email: `warned-subscriber-${new ObjectId()}@example.com`, lastLoginAt: longAgo, inactivityWarningSentAt: graceOver, creemSubscriptionStatus: "active"})
 
         const sent: OutboundEmail[] = []
         const result = await runSyncCleanup({now, appUrl: "https://app.example", send: async (message) => (sent.push(message), true)})
@@ -136,7 +138,7 @@ describe.skipIf(!mongoUri)("sync cleanup against MongoDB", () => {
         const remaining = (await db.users.find({_id: {$in: createdUserIds}}).toArray()).map((user) => user._id.toHexString())
         expect(remaining).not.toContain(warnedLongAgo.toHexString())
         expect(remaining).not.toContain(noEmail.toHexString())
-        for (const kept of [activeOwner, warnedRecently, toWarn, loggedInRecently]) {
+        for (const kept of [activeOwner, warnedRecently, toWarn, loggedInRecently, subscriber, warnedSubscriber]) {
             expect(remaining).toContain(kept.toHexString())
         }
         expect(result.usersDeleted).toBe(2)
@@ -147,7 +149,7 @@ describe.skipIf(!mongoUri)("sync cleanup against MongoDB", () => {
 
         // A second run inside the grace period neither warns again nor deletes the warned user.
         const again = await runSyncCleanup({now, send: async (message) => (sent.push(message), true)})
-        expect(again).toEqual({runsDeleted: 0, sessionsDeleted: 0, oauthTransactionsDeleted: 0, searchMissesDeleted: 0, usersDeleted: 0, usersWarned: 0, failed: 0})
+        expect(again).toEqual({runsDeleted: 0, sessionsDeleted: 0, oauthTransactionsDeleted: 0, searchMissesDeleted: 0, webhookEventsDeleted: 0, usersDeleted: 0, usersWarned: 0, failed: 0})
         expect(sent).toHaveLength(1)
     })
 

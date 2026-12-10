@@ -3,8 +3,9 @@ import {createHmac, randomBytes} from "node:crypto"
 import type {H3Event} from "h3"
 import {ObjectId} from "mongodb"
 import {collections} from "../../data/collections"
-import {requireConfig} from "../../utils/config"
+import {isCreemConfigured, requireConfig} from "../../utils/config"
 import logger from "../../utils/logger"
+import {hasOpenSubscription} from "../billing/creem"
 
 const sessionCookie = "ps_session"
 const sessionDurationSeconds = 60 * 60 * 24 * 30
@@ -80,6 +81,7 @@ export function serializeUser(user: Awaited<ReturnType<typeof requireUser>>) {
         tempEmail: user.tempEmail,
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
-        weeklySyncSummaryEnabled: Boolean(user.weeklySyncSummaryEnabled)
+        weeklySyncSummaryEnabled: Boolean(user.weeklySyncSummaryEnabled),
+        ...(isCreemConfigured() ? {billing: {hasCustomer: Boolean(user.creemCustomerId), status: user.creemSubscriptionStatus, canSubscribe: !hasOpenSubscription(user.creemSubscriptionStatus)}} : {})
     }
 }

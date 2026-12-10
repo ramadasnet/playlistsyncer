@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {CircleAlert, KeyRound, Link2, LoaderCircle, Mail, Plus, Puzzle, Trash2, Unlink} from "lucide-vue-next"
-import type {ConnectedAccount, LinkedBrowser, SessionUser} from "~/types/api"
+import {CircleAlert, CreditCard, KeyRound, Link2, LoaderCircle, Mail, Plus, Trash2, Unlink} from "lucide-vue-next"
+import type {ConnectedAccount, SessionUser} from "~/types/api"
 import {providerDisplayNames, type Provider} from "~~/shared/types/domain"
 import {maxDisplayNameLength, normalizeDisplayName} from "~~/shared/display-name"
 import {normalizeRedirect} from "~~/shared/redirect"
@@ -10,14 +10,10 @@ usePageSeo({title: "Account", robots: "noindex"})
 
 const auth = useAuthStore()
 const route = useRoute()
-const {enabledProviders, extensionProviders} = await useEnabledProviders()
+const {enabledProviders} = await useEnabledProviders()
 const {data, refresh} = await useFetch<{accounts: ConnectedAccount[]}>("/api/accounts", {
     query: {includePlaylistCount: "true"}
 })
-const {data: extensionData, refresh: refreshExtension} = await useFetch<{enabled: boolean; clients: LinkedBrowser[]}>("/api/me/extension")
-// Providers with a server connection come first, then those only the browser extension can connect.
-const listedProviders = computed(() => [...enabledProviders.value, ...extensionProviders.value.filter((provider) => !enabledProviders.value.includes(provider))])
-const browserBusy = ref("")
 const emailBusy = ref(false)
 const emailCancelBusy = ref(false)
 const preferenceBusy = ref(false)
@@ -27,7 +23,8 @@ const editingDisplayName = ref(false)
 const errorMessage = ref("")
 const emailError = ref("")
 const displayNameError = ref("")
-const successMessage = ref(route.query.email === "confirmed" ? "Your email address is confirmed." : "")
+const successMessage = ref(route.query.checkout === "success" ? "Checkout complete. Your subscription status may take a moment to update." : route.query.email === "confirmed" ? "Your email address is confirmed." : "")
+const billingBusy = ref(false)
 const emailInput = ref(auth.user?.tempEmail || "")
 const devConfirmationUrl = ref("")
 const emailDialogTitle = computed(() => (auth.user?.email ? "Change email address" : "Add email address"))
@@ -235,27 +232,6 @@ function connectedAccount(provider: Provider) {
     return data.value?.accounts.find((account) => account.provider === provider)
 }
 
-// Show a linked-browser date in the user's locale.
-function formatDate(value: string) {
-    return new Intl.DateTimeFormat(undefined, {dateStyle: "medium", timeStyle: "short"}).format(new Date(value))
-}
-
-// Unlink one browser; its extension stops running tasks until the user connects it again.
-async function disconnectBrowser(browser: LinkedBrowser) {
-    browserBusy.value = browser.id
-    errorMessage.value = ""
-    successMessage.value = ""
-    try {
-        await api(`/api/me/extension/clients/${browser.id}`, {method: "DELETE"})
-        await Promise.all([refreshExtension(), refresh()])
-        successMessage.value = "The browser was disconnected."
-    } catch (error) {
-        errorMessage.value = statusMessage(error, "The browser could not be disconnected")
-    } finally {
-        browserBusy.value = ""
-    }
-}
-
 function openDisconnectDialog(account: ConnectedAccount) {
     disconnectTarget.value = account
     disconnectError.value = ""
@@ -281,6 +257,19 @@ async function confirmDisconnect() {
         disconnectError.value = statusMessage(error, "The account could not be disconnected")
     } finally {
         disconnectBusy.value = false
+    }
+}
+
+async function openBilling(path: "checkout" | "portal") {
+    billingBusy.value = true
+    errorMessage.value = ""
+    try {
+        const {url} = await api<{url: string}>(`/api/billing/${path}`, {method: "POST"})
+        window.location.assign(url)
+    } catch (error) {
+        errorMessage.value = statusMessage(error, "Could not open Creem")
+    } finally {
+        billingBusy.value = false
     }
 }
 
@@ -367,8 +356,40 @@ async function confirmDeleteAccount() {
     }
 }
 
+const checkoutPollDelayMs = 2000
+const checkoutPollMaxAttempts = 10
+let checkoutPollTimer: ReturnType<typeof setTimeout> | undefined
+let accountUnmounted = false
+
+// Refresh the session after checkout until the billing webhook updates subscription state.
+async function pollCheckoutConfirmation(attempt = 1) {
+    if (accountUnmounted || !auth.user?.billing?.canSubscribe) {
+        return
+    }
+    try {
+        const result = await api<{user: SessionUser | null}>("/api/me")
+        if (accountUnmounted || !result.user) {
+            return
+        }
+        auth.setUser(result.user)
+        if (!result.user.billing?.canSubscribe) {
+            return
+        }
+    } catch {
+        // Retry transient fetch failures until the attempt cap is reached.
+    }
+    if (!accountUnmounted && attempt < checkoutPollMaxAttempts) {
+        checkoutPollTimer = setTimeout(() => {
+            void pollCheckoutConfirmation(attempt + 1)
+        }, checkoutPollDelayMs)
+    }
+}
+
 onMounted(() => {
     refresh()
+    if (route.query.checkout === "success" && auth.user?.billing?.canSubscribe) {
+        void pollCheckoutConfirmation()
+    }
     if (appleMusicNeedsAuthorization.value) {
         prepareAppleMusic().catch(() => {
             // The click retries and reports the error.
@@ -376,6 +397,14 @@ onMounted(() => {
     }
     if (route.query.appleMusic === "authorize") {
         runAppleMusicLoginContinuation(continueAppleMusicLogin)
+    }
+})
+
+onUnmounted(() => {
+    accountUnmounted = true
+    if (checkoutPollTimer) {
+        clearTimeout(checkoutPollTimer)
+        checkoutPollTimer = undefined
     }
 })
 </script>
@@ -470,14 +499,14 @@ onMounted(() => {
                 <Link2 :size="22" />
             </div>
             <div class="connection-list">
-                <div v-for="provider in listedProviders" :key="provider" class="connection-row">
+                <div v-for="provider in enabledProviders" :key="provider" class="connection-row">
                     <ProviderBadge :provider="provider" />
                     <template v-if="hasProvider(provider)">
                         <div class="connection-copy">
                             <strong>{{ connectedAccount(provider)?.displayName }}</strong
-                            ><BrowserExtensionBadge v-if="connectedAccount(provider)?.connection === 'extension'" :online="connectedAccount(provider)?.online" /><span v-else>{{ connectedAccount(provider)?.email || "Connected" }}</span
+                            ><span>{{ connectedAccount(provider)?.email || "Connected" }}</span
                             ><span v-if="connectedAccount(provider)?.authorizationRequired">Music library access needed</span
-                            ><span v-else-if="connectedAccount(provider)?.connection !== 'extension'">{{ connectedAccount(provider)?.playlistCount ?? 0 }} {{ connectedAccount(provider)?.playlistCount === 1 ? "playlist" : "playlists" }}</span>
+                            ><span v-else>{{ connectedAccount(provider)?.playlistCount ?? 0 }} {{ connectedAccount(provider)?.playlistCount === 1 ? "playlist" : "playlists" }}</span>
                         </div>
                         <div class="connection-actions">
                             <button
@@ -490,15 +519,11 @@ onMounted(() => {
                             >
                                 <LoaderCircle v-if="appleMusicAuthorizing || continuingAppleMusicLogin" class="spin" :size="16" /><KeyRound v-else :size="16" /> Authorize
                             </button>
-                            <span v-else-if="connectedAccount(provider)?.connection !== 'extension'" class="status-dot"><span /> Connected</span>
+                            <span v-else class="status-dot"><span /> Connected</span>
                             <button class="button button-small button-secondary" type="button" aria-haspopup="dialog" :aria-label="`Disconnect ${providerDisplayNames[provider]}`" @click="openDisconnectDialog(connectedAccount(provider)!)">
                                 <Unlink :size="16" /> Disconnect
                             </button>
                         </div>
-                    </template>
-                    <template v-else-if="!enabledProviders.includes(provider)">
-                        <div class="connection-copy"><strong>Not connected</strong><span>Connect through the PlaylistSyncer browser extension.</span></div>
-                        <a class="button button-small button-secondary" href="#browser-extension-heading"><Puzzle :size="16" /> How to connect</a>
                     </template>
                     <template v-else>
                         <div class="connection-copy"><strong>Not connected</strong><span>Add this provider to use it in playlist pairs.</span></div>
@@ -512,7 +537,6 @@ onMounted(() => {
             <p v-if="disconnectTarget" class="confirm-dialog-copy">
                 PlaylistSyncer deletes its access to <strong>{{ disconnectTarget.displayName }}</strong
                 >. Your playlists on {{ providerDisplayNames[disconnectTarget.provider] }} stay as they are, and you can connect again at any time.
-                <template v-if="disconnectTarget.connection === 'extension'"> The browser extension adds this account again while it is signed in, unless you disconnect the browser below.</template>
             </p>
             <p v-if="disconnectError" class="dialog-error" role="alert">{{ disconnectError }}</p>
             <div class="dialog-actions">
@@ -523,38 +547,6 @@ onMounted(() => {
                 </button>
             </div>
         </OverlayDialog>
-
-        <section v-if="extensionData?.enabled" class="settings-section" aria-labelledby="browser-extension-heading">
-            <div class="settings-heading">
-                <div>
-                    <h2 id="browser-extension-heading">Browser extension</h2>
-                    <p>
-                        Some music services block apps like PlaylistSyncer. The PlaylistSyncer extension for Chrome and Firefox runs those syncs in your own browser, with your existing sign-in, so your music service password and session never reach
-                        our servers.
-                    </p>
-                </div>
-                <Puzzle :size="22" />
-            </div>
-            <div class="connection-list">
-                <div v-for="browser in extensionData.clients" :key="browser.id" class="connection-row">
-                    <span class="provider-badge">{{ browser.browser === "firefox" ? "Firefox" : "Chrome" }}</span>
-                    <div class="connection-copy">
-                        <strong>Linked {{ formatDate(browser.createdAt) }}</strong
-                        ><span>{{ browser.online ? "Online now" : browser.lastSeenAt ? `Last seen ${formatDate(browser.lastSeenAt)}` : "Not seen yet" }}</span
-                        ><span v-if="browser.version">Version {{ browser.version }}</span>
-                    </div>
-                    <div class="connection-actions">
-                        <span v-if="browser.online" class="status-dot"><span /> Online</span>
-                        <button class="button button-small button-secondary" type="button" :disabled="browserBusy === browser.id" :aria-label="`Disconnect ${browser.browser} extension`" @click="disconnectBrowser(browser)">
-                            <LoaderCircle v-if="browserBusy === browser.id" class="spin" :size="16" /><Unlink v-else :size="16" /> Disconnect
-                        </button>
-                    </div>
-                </div>
-                <div v-if="!extensionData.clients.length" class="connection-row">
-                    <div class="connection-copy"><strong>No browser linked</strong><span>Install the PlaylistSyncer extension in Chrome or Firefox, then click Connect in the extension. Syncs that use it run while your browser is open.</span></div>
-                </div>
-            </div>
-        </section>
 
         <section class="settings-section" aria-labelledby="notifications-heading">
             <div class="settings-heading">
@@ -581,6 +573,22 @@ onMounted(() => {
                     <LoaderCircle v-if="preferenceBusy" class="spin" :size="16" />
                     <span v-else />
                 </button>
+            </div>
+        </section>
+
+        <section v-if="auth.user?.billing" class="settings-section" aria-labelledby="billing-heading">
+            <div class="settings-heading">
+                <h2 id="billing-heading">Subscription</h2>
+                <CreditCard :size="22" />
+            </div>
+            <div class="account-action-row">
+                <div>
+                    <p>Support PlaylistSyncer with an optional subscription. Sync features stay free.</p>
+                    <p v-if="auth.user.billing.status">Subscription status: {{ auth.user.billing.status.replaceAll("_", " ") }}</p>
+                    <p v-else-if="!auth.user.email">Confirm an email address to subscribe.</p>
+                </div>
+                <button v-if="auth.user.billing.canSubscribe" class="button button-primary" type="button" :disabled="billingBusy || !auth.user.email" @click="openBilling('checkout')">Subscribe</button>
+                <button v-if="auth.user.billing.hasCustomer" class="button button-secondary" type="button" :disabled="billingBusy" @click="openBilling('portal')">Manage billing</button>
             </div>
         </section>
 

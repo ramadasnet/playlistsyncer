@@ -77,7 +77,8 @@ usePageSeo({
             <section class="legal-panel" aria-labelledby="terms-access">
                 <h2 id="terms-access">Free access</h2>
                 <p>All PlaylistSyncer features are available to everyone free of charge, including unlimited playlist pairs, full-account sync, automatic scheduling, run history, and optional weekly summaries.</p>
-                <p>We do not collect or process payment details. Access to a music provider's own service remains subject to that provider's terms.</p>
+                <p>An optional recurring subscription supports the Service. Creem processes payments and shows the price and billing interval before purchase. You can manage or cancel your subscription under Account → Manage billing.</p>
+                <p>PlaylistSyncer does not receive your payment details. Access to a music provider's own service remains subject to that provider's terms.</p>
                 <p>New features and integrations are not guaranteed. We may remove features when necessary, for example due to restrictions imposed by a music provider or legal requirements.</p>
             </section>
 

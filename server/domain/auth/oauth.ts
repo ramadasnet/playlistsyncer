@@ -11,7 +11,7 @@ import {fetchWithRetry} from "../../utils/fetch-retry"
 import logger from "../../utils/logger"
 import {isDuplicateKeyError} from "../../utils/mongodb"
 import {decryptSecret, encryptSecret} from "../../utils/secrets"
-import {getOAuthProvider, spotifyCredentialPool, type OAuthProfile, type SpotifyAppCredentials} from "./providers"
+import {getOAuthProvider, type OAuthProfile} from "./providers"
 import {sendUserEventWebhooks} from "../user-webhooks"
 import {isProviderEnabled} from "../../utils/provider-availability"
 import {createSession, getCurrentUser, hashOpaqueToken} from "./session"
@@ -19,8 +19,6 @@ import {withUserLock} from "../../utils/user-lock"
 
 const oauthTransactionSeconds = 10 * 60
 const oauthCookieOptions = {httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/api/auth"}
-// Remembers which Spotify app served this browser, so returning users keep the app they are whitelisted under.
-const spotifyClientCookie = "ps_spotify_client"
 
 // Name the browser cookie after the transaction state so each tab keeps its own nonce.
 function oauthBrowserCookie(state: string): string {
@@ -38,25 +36,6 @@ function callbackUrl(provider: Provider): string {
 }
 
 // Pick the Spotify app for a new authorization: a known client ID wins, else the first app still under its user limit.
-async function pickSpotifyCredentials(preferredClientId?: string): Promise<SpotifyAppCredentials> {
-    const config = getServerConfig()
-    const pool = spotifyCredentialPool(config)
-    if (!pool.length) {
-        throw createError({statusCode: 503, statusMessage: "Missing required configuration: spotify.credentials"})
-    }
-    const preferred = preferredClientId ? pool.find((entry) => entry.clientId === preferredClientId) : undefined
-    if (preferred) {
-        return preferred
-    }
-    const db = await collections()
-    for (const entry of pool) {
-        if ((await db.users.countDocuments({spotifyClientId: entry.clientId})) < config.spotifyMaxUsersPerApp) {
-            return entry
-        }
-    }
-    // A fully loaded pool still serves logins of users already whitelisted in the first app.
-    return pool[0]!
-}
 
 // Create a PKCE OAuth transaction and return the provider authorization URL.
 export async function beginOAuth(event: H3Event, provider: Provider): Promise<string> {
@@ -70,9 +49,7 @@ export async function beginOAuth(event: H3Event, provider: Provider): Promise<st
     }
     const currentUser = await getCurrentUser(event)
     const db = await collections()
-    // A signed-in or returning user keeps its Spotify app; new registrations rotate to an app under the user limit.
-    const credentials = provider === "spotify" ? await pickSpotifyCredentials(currentUser?.spotifyClientId || getCookie(event, spotifyClientCookie)) : undefined
-    const definition = getOAuthProvider(provider, credentials?.clientId)
+    const definition = getOAuthProvider(provider)
     const state = randomBytes(32).toString("base64url")
     const codeVerifier = randomBytes(48).toString("base64url")
     const challenge = codeChallenge(codeVerifier)
@@ -88,7 +65,6 @@ export async function beginOAuth(event: H3Event, provider: Provider): Promise<st
         codeVerifier: await encryptSecret(codeVerifier),
         linkingUserId: currentUser?._id,
         redirectAfter: normalizeRedirect(getQuery(event).redirect),
-        ...(credentials ? {oauthClientId: credentials.clientId} : {}),
         createdAt: now,
         expiresAt: new Date(now.getTime() + oauthTransactionSeconds * 1000)
     })
@@ -121,8 +97,8 @@ export async function beginOAuth(event: H3Event, provider: Provider): Promise<st
 }
 
 // Exchange an authorization code for provider access tokens.
-async function exchangeCode(provider: Provider, code: string, codeVerifier: string, oauthClientId?: string) {
-    const definition = getOAuthProvider(provider, oauthClientId)
+async function exchangeCode(provider: Provider, code: string, codeVerifier: string) {
+    const definition = getOAuthProvider(provider)
     const body = new URLSearchParams({
         grant_type: "authorization_code",
         code,
@@ -176,7 +152,7 @@ export function oauthRedirectAfterLogin(user: Pick<UserDocument, "email" | "temp
 }
 
 // Reuse a matching user or create one for a first-time provider login.
-async function findOrCreateUser(profile: OAuthProfile, linkingUserId?: ObjectId, spotifyClientId?: string): Promise<{user: UserDocument; created: boolean}> {
+async function findOrCreateUser(profile: OAuthProfile, linkingUserId?: ObjectId): Promise<{user: UserDocument; created: boolean}> {
     const db = await collections()
     if (linkingUserId) {
         const linkedUser = await db.users.findOne({_id: linkingUserId})
@@ -199,9 +175,6 @@ async function findOrCreateUser(profile: OAuthProfile, linkingUserId?: ObjectId,
     }
     const now = new Date()
     const document = newUserFromOAuthProfile(profile, now)
-    if (spotifyClientId) {
-        document.spotifyClientId = spotifyClientId
-    }
     const result = await db.users.insertOne(document)
     logger.info("OAuth.findOrCreateUser", `Created user ${result.insertedId.toHexString()}`, hasVerifiedProviderEmail(profile) ? "Login completed" : "Email capture required")
     return {user: await db.users.findOne({_id: result.insertedId}).then((user) => user!), created: true}
@@ -270,7 +243,7 @@ export async function finishOAuth(event: H3Event, provider: Provider, code: stri
         }
     }
     const codeVerifier = await decryptSecret(transaction.codeVerifier)
-    const {token, definition} = await exchangeCode(provider, code, codeVerifier, transaction.oauthClientId)
+    const {token, definition} = await exchangeCode(provider, code, codeVerifier)
     const profile = await definition.fetchProfile(token.access_token, {idToken: token.id_token, nonce: codeChallenge(codeVerifier), displayNameHint: transaction.displayNameHint})
     const accountIds = [profile.id, ...(profile.previousIds || [])]
     const storedAccounts = await db.providerAccounts.find({provider, externalAccountId: {$in: accountIds}}).toArray()
@@ -279,9 +252,7 @@ export async function finishOAuth(event: H3Event, provider: Provider, code: stri
         logger.warn("OAuth.finish", provider, `Provider account ${profile.id}`, "Account is already linked to another user")
         throw createError({statusCode: 409, statusMessage: "This provider account is already linked to another user"})
     }
-    const resolved = conflictingAccount
-        ? {user: await db.users.findOne({_id: conflictingAccount.userId}).then((value) => value!), created: false}
-        : await findOrCreateUser(profile, transaction.linkingUserId, provider === "spotify" ? transaction.oauthClientId : undefined)
+    const resolved = conflictingAccount ? {user: await db.users.findOne({_id: conflictingAccount.userId}).then((value) => value!), created: false} : await findOrCreateUser(profile, transaction.linkingUserId)
     let user: UserDocument = resolved.user
     const anotherProviderAccount = await db.providerAccounts.findOne({userId: user._id!, provider, externalAccountId: {$nin: accountIds}})
     if (anotherProviderAccount) {
@@ -296,18 +267,13 @@ export async function finishOAuth(event: H3Event, provider: Provider, code: stri
     const refreshToken = keepsProviderSession && token.refresh_token ? await encryptSecret(token.refresh_token) : undefined
     // Share the deletion lock, then make sure the user still exists, so a finished deletion cannot be followed by a new token or session.
     await withUserLock(user._id!, async () => {
-        const owner = await db.users.findOne({_id: user._id}, {projection: {_id: 1, spotifyClientId: 1}})
+        const owner = await db.users.findOne({_id: user._id}, {projection: {_id: 1}})
         if (!owner) {
             logger.warn("OAuth.finish", provider, `User ${user._id!.toHexString()}`, "User was deleted before the account was saved")
             throw createError({statusCode: 401, statusMessage: "This account is no longer available"})
         }
         // Apple posts the person's name only on the first authorization. A later login has no new name, so the generic fallback must not replace the saved one.
         const displayName = provider === "apple" && !normalizeDisplayName(transaction.displayNameHint || "") && conflictingAccount?.displayName ? conflictingAccount.displayName : profile.displayName
-        // Save the Spotify app the account was authorized under, both for token refreshes and for the user limit. A user reconnected through another app moves to it.
-        if (provider === "spotify" && transaction.oauthClientId && owner.spotifyClientId !== transaction.oauthClientId) {
-            await db.users.updateOne({_id: user._id}, {$set: {spotifyClientId: transaction.oauthClientId, updatedAt: now}})
-            user.spotifyClientId = transaction.oauthClientId
-        }
         // Updating the stored account by _id re-keys an account stored under a previous provider id.
         await db.providerAccounts.updateOne(
             conflictingAccount ? {_id: conflictingAccount._id} : {provider, externalAccountId: profile.id},
@@ -323,7 +289,6 @@ export async function finishOAuth(event: H3Event, provider: Provider, code: stri
                     ...(refreshToken ? {refreshToken} : {}),
                     tokenExpiresAt: keepsProviderSession && token.expires_in ? new Date(now.getTime() + token.expires_in * 1000) : undefined,
                     scopes: token.scope?.split(" ").filter(Boolean) || definition.scopes,
-                    ...(transaction.oauthClientId ? {oauthClientId: transaction.oauthClientId} : {}),
                     connectedAt: now,
                     updatedAt: now
                 }
@@ -332,10 +297,6 @@ export async function finishOAuth(event: H3Event, provider: Provider, code: stri
         )
         await createSession(event, user._id!)
     })
-    if (provider === "spotify" && transaction.oauthClientId) {
-        // Repeat visits from this browser keep the app the user is whitelisted under.
-        setCookie(event, spotifyClientCookie, transaction.oauthClientId, {...oauthCookieOptions, maxAge: 60 * 60 * 24 * 365})
-    }
     logger.info("OAuth.finish", provider, `User ${user._id!.toHexString()}`, `Provider account ${profile.id}`, transaction.linkingUserId ? "Account linked" : "Login completed")
     if (resolved.created || !transaction.linkingUserId) {
         // createSession only writes lastLoginAt to the database, so send the stored state.

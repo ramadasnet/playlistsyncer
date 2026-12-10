@@ -139,8 +139,8 @@ describe.skipIf(!mongoUri)("OAuth callback binding against MongoDB", () => {
         await ensureIndexes()
         Object.assign(config, {
             appUrl: baseUrl,
-            spotifyCredentials: [{clientId: "spotify-client", clientSecret: "spotify-secret"}],
-            spotifyMaxUsersPerApp: 5,
+            spotifyClientId: "spotify-client",
+            spotifyClientSecret: "spotify-secret",
             userWebhookUrls: [],
             sessionSecret: config.sessionSecret || "oauth-flow-session",
             tokenEncryptionKey: config.tokenEncryptionKey || "oauth-flow-key"
@@ -381,50 +381,14 @@ describe.skipIf(!mongoUri)("OAuth callback binding against MongoDB", () => {
         }
     })
 
-    test("registers new users under the first Spotify app until its limit, then rotates", async () => {
-        config.spotifyCredentials.push({clientId: "spotify-client-2", clientSecret: "spotify-secret-2"})
-        config.spotifyMaxUsersPerApp = 1
-        const db = await collections()
-        // Users from earlier tests already hold the first app; drop the field so the limit starts clean.
-        await db.users.updateMany({}, {$unset: {spotifyClientId: ""}})
-        const first = new Browser()
-        const second = new Browser()
+    test("uses the configured Spotify app even when old browser state points to a different app", async () => {
+        const browser = new Browser()
+        browser.cookies.set("ps_spotify_client", "retired-client")
 
-        const firstBegin = await first.beginDetails()
-        expect(firstBegin.clientId).toBe("spotify-client")
-        expect((await first.callback(firstBegin.state)).status).toBe(200)
-        const firstUser = await trackSessionUser(first)
-        expect((await db.users.findOne({_id: firstUser}))?.spotifyClientId).toBe("spotify-client")
-        expect((await db.providerAccounts.findOne({userId: firstUser}))?.oauthClientId).toBe("spotify-client")
-        // The browser cookie binds the user to its app even after the app filled up.
-        expect(first.cookies.get("ps_spotify_client")).toBe("spotify-client")
-
-        spotifyProfile = {...spotifyProfile, id: `listener-${new ObjectId().toHexString()}`}
-        const secondBegin = await second.beginDetails()
-        expect(secondBegin.clientId).toBe("spotify-client-2")
-        expect((await second.callback(secondBegin.state)).status).toBe(200)
-        const secondUser = await trackSessionUser(second)
-        expect((await db.users.findOne({_id: secondUser}))?.spotifyClientId).toBe("spotify-client-2")
-
-        const basic = (clientId: string, clientSecret: string) => `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`
-        expect(tokenExchangeAuthorizations).toEqual([basic("spotify-client", "spotify-secret"), basic("spotify-client-2", "spotify-secret-2")])
-    })
-
-    test("reuses the browser's Spotify app on the next login and the linking user's app", async () => {
-        config.spotifyCredentials.push({clientId: "spotify-client-2", clientSecret: "spotify-secret-2"})
-        config.spotifyMaxUsersPerApp = 1
-        const db = await collections()
-        await db.users.updateMany({}, {$unset: {spotifyClientId: ""}})
-        const first = new Browser()
-        await first.callback(await first.begin())
-        expect((await first.beginDetails()).clientId).toBe("spotify-client")
-
-        // A signed-in user that already belongs to the second app keeps it when linking again.
-        const linkedUser = await createUser()
-        await db.users.updateOne({_id: linkedUser}, {$set: {spotifyClientId: "spotify-client-2"}})
-        const linking = new Browser()
-        await linking.signIn(linkedUser)
-        expect((await linking.beginDetails()).clientId).toBe("spotify-client-2")
+        const {clientId, state} = await browser.beginDetails()
+        expect(clientId).toBe("spotify-client")
+        expect((await browser.callback(state)).status).toBe(200)
+        expect(tokenExchangeAuthorizations).toEqual([`Basic ${Buffer.from("spotify-client:spotify-secret").toString("base64")}`])
     })
 
     test("posts registration, login, and deletion events to the configured webhooks", async () => {
@@ -434,7 +398,7 @@ describe.skipIf(!mongoUri)("OAuth callback binding against MongoDB", () => {
         expect((await browser.callback(await browser.begin())).status).toBe(200)
         await waitForWebhooks(2)
         expect(webhookCalls.map((call) => call.payload.event)).toEqual(["user.registered", "user.login"])
-        expect(webhookCalls[0]!.payload.user).toMatchObject({displayName: "Listener", spotifyClientId: "spotify-client"})
+        expect(webhookCalls[0]!.payload.user).toMatchObject({displayName: "Listener"})
         const userId = await trackSessionUser(browser)
 
         // A returning login notifies only the login event.

@@ -12,9 +12,10 @@ const productionValues = {
 
 describe("server configuration", () => {
     test("treats blank optional credentials as unconfigured", () => {
-        const config = parseServerConfig({spotifyCredentials: "", tokenEncryptionKey: ""})
+        const config = parseServerConfig({spotifyClientId: "", spotifyClientSecret: "", tokenEncryptionKey: ""})
 
-        expect(config.spotifyCredentials).toEqual([])
+        expect(config.spotifyClientId).toBeUndefined()
+        expect(config.spotifyClientSecret).toBeUndefined()
         expect(config.tokenEncryptionKey).toBeUndefined()
         expect(config.mongodbDatabase).toBe("playlistsyncer")
         expect(config.smtpHost).toBe("smtp.mx.cloudflare.net")
@@ -145,20 +146,9 @@ describe("server configuration", () => {
         expect(() => parseServerConfig({safeMode: "maybe"})).toThrow()
     })
 
-    test("parses the Spotify credential pool and per-app user limit", () => {
-        const defaults = parseServerConfig({})
-        expect(defaults.spotifyCredentials).toEqual([])
-        expect(defaults.spotifyMaxUsersPerApp).toBe(5)
-
-        const config = parseServerConfig({spotifyCredentials: " second-id:second-secret , third-id:third-secret", spotifyMaxUsersPerApp: "25"})
-        expect(config.spotifyCredentials).toEqual([
-            {clientId: "second-id", clientSecret: "second-secret"},
-            {clientId: "third-id", clientSecret: "third-secret"}
-        ])
-        expect(config.spotifyMaxUsersPerApp).toBe(25)
-        expect(() => parseServerConfig({spotifyCredentials: "id-without-secret"})).toThrow()
-        expect(() => parseServerConfig({spotifyCredentials: ":secret-only"})).toThrow()
-        expect(() => parseServerConfig({spotifyMaxUsersPerApp: "0"})).toThrow()
+    test("reads a single Spotify client from settings and environment overrides", () => {
+        expect(parseServerConfig({}).spotifyClientId).toBeUndefined()
+        expect(parseServerConfig(getEnvironmentConfig({PLS_spotify_clientId: "spotify-id", PLS_spotify_clientSecret: "spotify-secret"}))).toMatchObject({spotifyClientId: "spotify-id", spotifyClientSecret: "spotify-secret"})
     })
 
     test("parses user webhook URLs over http and https", () => {

@@ -5,11 +5,20 @@ import {readInfisicalSecrets, runtimeInfisicalConnection, saveInfisicalSecrets} 
 import {getSettingPath, type SettingsTree} from "./settings"
 
 export const settingGroups = [
-    {label: "Spotify", fields: {spotifyCredentials: {label: "App credentials", secret: true, hint: "Comma-separated client ID:secret pairs"}, spotifyMaxUsersPerApp: {label: "Maximum users per app"}}},
+    {label: "Spotify", fields: {spotifyClientId: {label: "Client ID"}, spotifyClientSecret: {label: "Client secret", secret: true}}},
     {label: "YouTube Music", fields: {googleClientId: {label: "Google client ID"}, googleClientSecret: {label: "Google client secret", secret: true}}},
     {label: "Amazon Music", fields: {amazonClientId: {label: "Client ID"}, amazonClientSecret: {label: "Client secret", secret: true}}},
     {label: "TIDAL", fields: {tidalClientId: {label: "Client ID"}, tidalClientSecret: {label: "Client secret", secret: true}}},
     {label: "SoundCloud", fields: {soundcloudClientId: {label: "Client ID"}, soundcloudClientSecret: {label: "Client secret", secret: true}}},
+    {
+        label: "Creem",
+        fields: {
+            creemApiKey: {label: "API key", secret: true},
+            creemWebhookSecret: {label: "Webhook secret", secret: true},
+            creemProProductId: {label: "Subscription product ID"},
+            creemServer: {label: "Environment", hint: "prod or test"}
+        }
+    },
     {
         label: "Apple Music",
         fields: {
@@ -36,7 +45,6 @@ export const settingGroups = [
             appUrl: {label: "Public site origin"},
             syncIntervalMinutes: {label: "Sync interval (minutes)"},
             safeMode: {label: "Safe mode", hint: "true or false"},
-            extensionRedirectUris: {label: "Extension redirect URIs", hint: "Comma-separated HTTPS URLs"},
             userWebhookUrls: {label: "User event webhook URLs", secret: true, hint: "Comma-separated HTTP or HTTPS URLs"},
             shutdownTimeoutSeconds: {label: "Shutdown timeout (seconds)"}
         }

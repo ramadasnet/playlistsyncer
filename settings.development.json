@@ -6,6 +6,9 @@
     "app": {
         "url": "http://localhost:3007"
     },
+    "creem": {
+        "server": "test"
+    },
     "mongodb": {
         "uri": "mongodb://localhost:27017/playlistsync"
     }
