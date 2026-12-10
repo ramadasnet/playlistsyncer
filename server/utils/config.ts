@@ -50,6 +50,7 @@ const serverConfigSchema = z.object({
     creemApiKey: optionalCredential,
     creemWebhookSecret: optionalCredential,
     creemProProductId: optionalCredential,
+    creemLifetimeProductId: optionalCredential,
     creemServer: z.enum(["test", "prod"]),
     googleClientId: optionalCredential,
     googleClientSecret: optionalCredential,
@@ -60,6 +61,8 @@ const serverConfigSchema = z.object({
     tidalClientSecret: optionalCredential,
     soundcloudClientId: optionalCredential,
     soundcloudClientSecret: optionalCredential,
+    lastfmApiKey: optionalCredential,
+    lastfmSharedSecret: optionalCredential,
     appleTeamId: optionalCredential,
     appleClientId: optionalCredential,
     appleSigninKeyId: optionalCredential,
@@ -68,6 +71,7 @@ const serverConfigSchema = z.object({
     youtubeMaxRequestsPerMinute: requestsPerMinute,
     tidalMaxRequestsPerMinute: requestsPerMinute,
     soundcloudMaxRequestsPerMinute: requestsPerMinute,
+    lastfmMaxRequestsPerMinute: requestsPerMinute,
     appleMaxRequestsPerMinute: requestsPerMinute,
     amazonMaxRequestsPerMinute: requestsPerMinute,
     userProviderRequestsPerMinute: requestsPerMinute,
@@ -116,6 +120,7 @@ export const serverConfigPaths = {
     creemApiKey: "creem.apiKey",
     creemWebhookSecret: "creem.webhookSecret",
     creemProProductId: "creem.proProductId",
+    creemLifetimeProductId: "creem.lifetimeProductId",
     creemServer: "creem.server",
     googleClientId: "google.clientId",
     googleClientSecret: "google.clientSecret",
@@ -126,6 +131,8 @@ export const serverConfigPaths = {
     tidalClientSecret: "tidal.clientSecret",
     soundcloudClientId: "soundcloud.clientId",
     soundcloudClientSecret: "soundcloud.clientSecret",
+    lastfmApiKey: "lastfm.apiKey",
+    lastfmSharedSecret: "lastfm.sharedSecret",
     appleTeamId: "apple.teamId",
     appleClientId: "apple.clientId",
     appleSigninKeyId: "apple.signinKeyId",
@@ -134,6 +141,7 @@ export const serverConfigPaths = {
     youtubeMaxRequestsPerMinute: "youtube.maxRequestsPerMinute",
     tidalMaxRequestsPerMinute: "tidal.maxRequestsPerMinute",
     soundcloudMaxRequestsPerMinute: "soundcloud.maxRequestsPerMinute",
+    lastfmMaxRequestsPerMinute: "lastfm.maxRequestsPerMinute",
     appleMaxRequestsPerMinute: "apple.maxRequestsPerMinute",
     amazonMaxRequestsPerMinute: "amazon.maxRequestsPerMinute",
     userProviderRequestsPerMinute: "users.providerRequestsPerMinute",
@@ -238,7 +246,7 @@ export function checkStartupConfig(config: ServerConfig, role: "website" | "jobs
     if (!isPublicAppOrigin(config.appUrl)) {
         errors.push(`${serverConfigKeys.appUrl} must be the public https origin, not ${config.appUrl}`)
     }
-    if ((config.creemApiKey || config.creemWebhookSecret || config.creemProProductId) && !isCreemConfigured(config)) {
+    if ((config.creemApiKey || config.creemWebhookSecret || config.creemProProductId || config.creemLifetimeProductId) && !isCreemConfigured(config)) {
         warnings.push("Creem subscriptions are disabled: configure creem.apiKey, creem.webhookSecret, and creem.proProductId together")
     }
     if (!config.smtpHost) {

@@ -38,7 +38,7 @@ usePageSeo({
                 <h3>Personal information</h3>
                 <p>We may ask for personal information, or get information provided by third party integrations, which may include one or more of the following:</p>
                 <ul>
-                    <li>Music provider profile, such as Spotify, TIDAL, YouTube Music, SoundCloud, or Apple Music (required)</li>
+                    <li>Music provider profile, such as Spotify, TIDAL, YouTube Music, SoundCloud, Apple Music, or Last.fm (required)</li>
                     <li>Email address</li>
                     <li>Playlist names and metadata</li>
                     <li>Track metadata, such as titles, artists, albums, and durations</li>
@@ -77,7 +77,10 @@ usePageSeo({
             <section class="legal-panel" aria-labelledby="terms-access">
                 <h2 id="terms-access">Free access</h2>
                 <p>All PlaylistSyncer features are available to everyone free of charge, including unlimited playlist pairs, full-account sync, automatic scheduling, run history, and optional weekly summaries.</p>
-                <p>An optional recurring subscription supports the Service. Creem processes payments and shows the price and billing interval before purchase. You can manage or cancel your subscription under Account → Manage billing.</p>
+                <p>
+                    Optional PRO payments support the Service. Creem shows the price and whether you are buying a yearly subscription or making a one-time lifetime payment. Buying lifetime PRO does not cancel an existing subscription. Manage or
+                    cancel subscriptions under Account → Manage billing.
+                </p>
                 <p>PlaylistSyncer does not receive your payment details. Access to a music provider's own service remains subject to that provider's terms.</p>
                 <p>New features and integrations are not guaranteed. We may remove features when necessary, for example due to restrictions imposed by a music provider or legal requirements.</p>
             </section>
@@ -98,8 +101,8 @@ usePageSeo({
             <section class="legal-panel" aria-labelledby="terms-providers">
                 <h2 id="terms-providers">Dependency on music providers</h2>
                 <p>
-                    The Service is dependent on third party music provider APIs, such as Spotify, TIDAL, YouTube Music, SoundCloud, and Apple Music. We cannot guarantee that these APIs will work or exist at any time in the future. If for any reason a
-                    provider disables their API, restricts our access, or in the event that our connection to their API is terminated, the affected sync features of the Service will cease to work.
+                    The Service is dependent on third party music provider APIs, such as Spotify, TIDAL, YouTube Music, SoundCloud, Apple Music, and Last.fm. We cannot guarantee that these APIs will work or exist at any time in the future. If for any
+                    reason a provider disables their API, restricts our access, or in the event that our connection to their API is terminated, the affected sync features of the Service will cease to work.
                 </p>
             </section>
 

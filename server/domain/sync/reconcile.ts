@@ -132,8 +132,8 @@ export function reconcileOneWay(source: ProviderTrack[]): ReconciliationResult {
     }
 }
 
-// Merge source and destination changes against their shared baseline.
-export function reconcileThreeWay(baseline: ProviderTrack[], source: ProviderTrack[], destination: ProviderTrack[]): ReconciliationResult {
+// Merge changes against the shared baseline. With a set on one side, only presence changes propagate.
+export function reconcileThreeWay(baseline: ProviderTrack[], source: ProviderTrack[], destination: ProviderTrack[], membershipOnly = false): ReconciliationResult {
     const baselineCounts = counts(baseline)
     const sourceCounts = counts(source)
     const destinationCounts = counts(destination)
@@ -142,9 +142,9 @@ export function reconcileThreeWay(baseline: ProviderTrack[], source: ProviderTra
     const conflicts: string[] = []
 
     for (const key of keys) {
-        const baselineCount = baselineCounts.get(key)?.count || 0
-        const sourceCount = sourceCounts.get(key)?.count || 0
-        const destinationCount = destinationCounts.get(key)?.count || 0
+        const baselineCount = membershipOnly ? Math.min(1, baselineCounts.get(key)?.count || 0) : baselineCounts.get(key)?.count || 0
+        const sourceCount = membershipOnly ? Math.min(1, sourceCounts.get(key)?.count || 0) : sourceCounts.get(key)?.count || 0
+        const destinationCount = membershipOnly ? Math.min(1, destinationCounts.get(key)?.count || 0) : destinationCounts.get(key)?.count || 0
         const sourceChanged = sourceCount !== baselineCount
         const destinationChanged = destinationCount !== baselineCount
         let count = baselineCount

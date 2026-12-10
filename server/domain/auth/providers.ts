@@ -73,7 +73,9 @@ function profileDisplayName(fallback: string, ...names: (string | undefined)[]):
     return names.map((name) => name?.trim()).find(Boolean) || fallback
 }
 
-const oauthProviders: Record<Provider, OAuthProvider> = {
+type OAuthProviderName = Exclude<Provider, "lastfm">
+
+const oauthProviders: Record<OAuthProviderName, OAuthProvider> = {
     spotify: {
         clientIdKey: "spotifyClientId",
         clientSecretKey: "spotifyClientSecret",
@@ -233,7 +235,7 @@ const oauthProviders: Record<Provider, OAuthProvider> = {
 }
 
 // Resolve an OAuth definition with its configured client credentials.
-export function getOAuthProvider(provider: Provider): Omit<OAuthProvider, "clientIdKey" | "clientSecretKey"> & {clientId: string; clientSecret: string} {
+export function getOAuthProvider(provider: OAuthProviderName): Omit<OAuthProvider, "clientIdKey" | "clientSecretKey"> & {clientId: string; clientSecret: string} {
     const definition = oauthProviders[provider]
     return {
         ...definition,
@@ -244,6 +246,7 @@ export function getOAuthProvider(provider: Provider): Omit<OAuthProvider, "clien
 
 // Check whether every credential a provider needs exists.
 export function hasOAuthCredentials(provider: Provider, config: ServerConfig = getServerConfig()): boolean {
+    if (provider === "lastfm") return Boolean(config.lastfmApiKey && config.lastfmSharedSecret)
     const definition = oauthProviders[provider]
     return [definition.clientIdKey, definition.clientSecretKey, ...(definition.extraConfigKeys || [])].every((key) => Boolean(config[key]))
 }

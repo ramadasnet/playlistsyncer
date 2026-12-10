@@ -2,7 +2,7 @@
 import {RefreshCw} from "lucide-vue-next"
 import type {Statistics} from "../../shared/contracts"
 import {errorLabel} from "../utils/format"
-const providerNames: Record<string, string> = {spotify: "Spotify", tidal: "TIDAL", youtube: "YouTube Music", soundcloud: "SoundCloud", apple: "Apple Music", amazon: "Amazon Music"}
+const providerNames: Record<string, string> = {spotify: "Spotify", tidal: "TIDAL", youtube: "YouTube Music", soundcloud: "SoundCloud", apple: "Apple Music", lastfm: "Last.fm", amazon: "Amazon Music"}
 const {data, status, error, refresh} = await useFetch<Statistics>("/api/stats")
 const metrics = computed(() =>
     data.value

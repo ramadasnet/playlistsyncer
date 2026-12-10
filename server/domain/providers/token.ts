@@ -16,7 +16,7 @@ export function accessTokenNeedsRefresh(tokenExpiresAt: Date | undefined, now = 
 }
 
 async function refreshAccessToken(account: ProviderAccountDocument): Promise<string> {
-    if (!account.refreshToken) {
+    if (account.provider === "lastfm" || !account.refreshToken) {
         logger.warn("Provider.refreshToken", account.provider, `Provider account ${account.externalAccountId}`, "Refresh token is unavailable")
         throw createError({statusCode: 409, statusMessage: `${account.provider} must be reconnected`})
     }

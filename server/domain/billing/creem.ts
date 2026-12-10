@@ -1,6 +1,6 @@
-// Store signed Creem subscription updates.
+// Store signed Creem billing updates.
 import {Creem, HTTPClient} from "creem"
-import type {SubscriptionEntity, WebhookEventEntity} from "creem/models/components"
+import type {CheckoutEntity, SubscriptionEntity, WebhookEventEntity} from "creem/models/components"
 import {CreemError} from "creem/models/errors"
 import {createError} from "h3"
 import {ObjectId, type Filter} from "mongodb"
@@ -64,7 +64,7 @@ export function closedSubscriptionFilter(): Filter<UserDocument> {
     return {$or: [{creemSubscriptionStatus: {$exists: false}}, {creemSubscriptionStatus: {$in: ["", ...closedStatuses]}}]}
 }
 
-// True while a checkout this account opened may still turn into a subscription.
+// True while a checkout this account opened may still be paid.
 export function hasPendingCheckout(user: Pick<UserDocument, "creemCheckoutStartedAt">, now = new Date()): boolean {
     return user.creemCheckoutStartedAt instanceof Date && now.getTime() - user.creemCheckoutStartedAt.getTime() < creemCheckoutPendingMs
 }
@@ -76,7 +76,7 @@ export function noPendingCheckoutFilter(now = new Date()): Filter<UserDocument> 
 
 /**
  * Ask Creem whether the account's pending checkout can still be paid, and forget it when it cannot.
- * @returns True when the checkout expired and was cleared. False while it may still create a subscription.
+ * @returns True when the checkout expired and was cleared. False while it may still be fulfilled.
  */
 export async function settlePendingCheckout(user: UserDocument): Promise<boolean> {
     if (!user._id || !user.creemCheckoutId || !isCreemConfigured()) return false
@@ -127,7 +127,7 @@ function subscriptionUnchanged(user: UserDocument, expected: {subscriptionId: st
 
 function deletionPendingError(userId: ObjectId): Error {
     // Thrown, not skipped, so a webhook is delivered again and finds either the account restored or gone.
-    return new Error(`User ${userId.toHexString()} is being deleted; subscription update deferred`)
+    return new Error(`User ${userId.toHexString()} is being deleted; billing update deferred`)
 }
 
 /**
@@ -313,23 +313,51 @@ export async function processCreemEvent(event: WebhookEventEntity): Promise<void
     }
 }
 
-// Map each supported Creem event type to the local subscription update.
+async function grantLifetimePro(userId: ObjectId, checkout: CheckoutEntity, orderId: string): Promise<void> {
+    const db = await collections()
+    const user = await db.users.findOne({_id: userId})
+    if (!user) {
+        logger.error("Creem.applyEvent", `Order ${orderId}`, `User ${userId.toHexString()}`, "No account for this lifetime purchase")
+        return
+    }
+    if (user.creemLifetimeOrderId) return
+    const customer = typeof checkout.customer === "string" ? checkout.customer : (checkout.customer?.id ?? checkout.order?.customer)
+    const now = new Date()
+    const written = await db.users.updateOne(
+        {_id: userId, creemLifetimeOrderId: {$exists: false}, creemCustomerId: user.creemCustomerId ?? {$exists: false}, ...noDeletionPendingFilter(now)},
+        {$set: {creemLifetimeOrderId: orderId, updatedAt: now, ...(!user.creemCustomerId && customer ? {creemCustomerId: customer} : {})}}
+    )
+    if (!written.matchedCount) throw new Error(`User ${userId.toHexString()} changed; lifetime PRO update deferred`)
+    logger.info("Creem.applyEvent", `User ${userId.toHexString()}`, `Order ${orderId}`, "Lifetime PRO activated")
+}
+
 async function applyCreemEvent(event: WebhookEventEntity): Promise<void> {
-    if (!("product" in event.object) || (typeof event.object.product === "string" ? event.object.product : event.object.product?.id) !== requireConfig("creemProProductId")) return
+    if (!("product" in event.object)) return
+    const productId = typeof event.object.product === "string" ? event.object.product : event.object.product?.id
+    if (!productId) return
+    const {creemProProductId, creemLifetimeProductId} = getServerConfig()
     if (event.eventType === "checkout.completed") {
         const userId = metadataUserId(event.object.metadata)
+        if (!userId) return
         const subscription = event.object.subscription
-        if (userId && subscription) {
-            const details = typeof subscription === "string" ? await getCreem().subscriptions.get(subscription) : subscription
-            await applySubscriptionEvent(details, details.status, userId)
+        if (productId === creemProProductId) {
+            if (subscription) {
+                const details = typeof subscription === "string" ? await getCreem().subscriptions.get(subscription) : subscription
+                await applySubscriptionEvent(details, details.status, userId)
+            }
+        } else if (productId === creemLifetimeProductId) {
+            const order = event.object.order
+            if (subscription || order?.type !== "onetime" || order.status !== "paid" || order.product !== productId) return
+            await grantLifetimePro(userId, event.object, order.id)
+        } else {
+            return
         }
-        if (userId) {
-            const db = await collections()
-            await db.users.updateOne({_id: userId, creemCheckoutId: event.object.id}, {$unset: {creemCheckoutId: "", creemCheckoutStartedAt: ""}})
-        }
+        const db = await collections()
+        await db.users.updateOne({_id: userId, creemCheckoutId: event.object.id}, {$unset: {creemCheckoutId: "", creemCheckoutStartedAt: ""}})
         return
     }
 
+    if (productId !== creemProProductId) return
     switch (event.eventType) {
         case "subscription.active":
             await applySubscriptionEvent(event.object, "active")

@@ -105,6 +105,7 @@ export async function runSyncCleanup(input: {options?: Partial<SyncCleanupOption
 
     // A user with an email is deleted only after the grace period that follows the warning.
     const deletable: Filter<UserDocument> = {
+        creemLifetimeOrderId: {$exists: false},
         lastLoginAt: {$lt: addMonths(now, -options.deleteAfterMonths)},
         $or: [{inactivityWarningSentAt: {$lte: new Date(now.getTime() - options.deletionGraceDays * dayMs)}}, {email: {$exists: false}}, {email: ""}]
     }
@@ -112,7 +113,7 @@ export async function runSyncCleanup(input: {options?: Partial<SyncCleanupOption
         if (result.usersDeleted >= options.limit || isShuttingDown()) break
         if (hasOpenSubscription(user.creemSubscriptionStatus) || (await hasTasks(user))) continue
         try {
-            await deleteUserAccount(user)
+            await deleteUserAccount(user, {preserveLifetimePro: true})
             result.usersDeleted++
         } catch (error) {
             logger.error("SyncCleanup.deleteUser", `User ${user._id!.toHexString()}`, error)
@@ -121,6 +122,7 @@ export async function runSyncCleanup(input: {options?: Partial<SyncCleanupOption
     }
 
     const warnable: Filter<UserDocument> = {
+        creemLifetimeOrderId: {$exists: false},
         lastLoginAt: {$lt: addMonths(now, -options.warnAfterMonths)},
         inactivityWarningSentAt: {$exists: false},
         email: {$type: "string", $ne: ""}

@@ -17,6 +17,7 @@ const {hashOpaqueToken} = await import("../server/domain/auth/session")
 const {ProviderRateLimiter, providerRateLimiters} = await import("../server/domain/providers/rate-limit")
 const {getServerConfig} = await import("../server/utils/config")
 const {closeDatabase} = await import("../server/utils/database")
+const {decryptSecret} = await import("../server/utils/secrets")
 const {fetchRetryDefaults} = await import("../server/utils/fetch-retry")
 
 const mongoUri = process.env.PLS_mongodb_uri
@@ -50,6 +51,17 @@ app.use(
             h3.defineEventHandler(async (event) => {
                 const query = h3.getQuery(event)
                 return {redirect: await finishOAuth(event, "spotify", String(query.code), String(query.state))}
+            })
+        )
+        .get(
+            "/api/auth/lastfm",
+            h3.defineEventHandler(async (event) => h3.sendRedirect(event, await beginOAuth(event, "lastfm")))
+        )
+        .get(
+            "/api/auth/lastfm/callback",
+            h3.defineEventHandler(async (event) => {
+                const query = h3.getQuery(event)
+                return {redirect: await finishOAuth(event, "lastfm", String(query.token), String(query.state))}
             })
         )
 )
@@ -141,6 +153,8 @@ describe.skipIf(!mongoUri)("OAuth callback binding against MongoDB", () => {
             appUrl: baseUrl,
             spotifyClientId: "spotify-client",
             spotifyClientSecret: "spotify-secret",
+            lastfmApiKey: "lastfm-key",
+            lastfmSharedSecret: "lastfm-secret",
             userWebhookUrls: [],
             sessionSecret: config.sessionSecret || "oauth-flow-session",
             tokenEncryptionKey: config.tokenEncryptionKey || "oauth-flow-key"
@@ -163,8 +177,33 @@ describe.skipIf(!mongoUri)("OAuth callback binding against MongoDB", () => {
             if (url === "https://api.spotify.com/v1/me") {
                 return new Response(JSON.stringify(spotifyProfile))
             }
+            if (url.startsWith("https://ws.audioscrobbler.com/2.0/")) {
+                const query = new URL(url).searchParams
+                expect(query.get("method")).toBe("auth.getSession")
+                expect(query.get("token")).toBe("provider-token")
+                return Response.json({session: {name: `LastListener${runId}`, key: "lastfm-session"}})
+            }
             return originalFetch(input, init)
         }) as typeof fetch
+    })
+
+    test("Last.fm callback shares the browser binding and stores an encrypted session key", async () => {
+        const browser = new Browser()
+        const initiated = await browser.get("/api/auth/lastfm")
+        expect(initiated.status).toBe(302)
+        const authorization = new URL(initiated.headers.get("location")!)
+        const callback = new URL(authorization.searchParams.get("cb")!)
+        expect(callback.pathname).toBe("/api/auth/lastfm/callback")
+        callback.searchParams.set("token", "provider-token")
+        const path = callback.pathname + callback.search
+        expect((await new Browser().get(path)).status).toBe(400)
+        expect(await (await browser.get(path)).json()).toEqual({redirect: "/account"})
+        const userId = await trackSessionUser(browser)
+        const account = await (await collections()).providerAccounts.findOne({userId, provider: "lastfm"})
+        expect(account?.externalAccountId).toBe(`lastlistener${runId}`)
+        expect(account?.tokenExpiresAt).toBeNull()
+        expect(await decryptSecret(account!.accessToken)).toBe("lastfm-session")
+        expect((await browser.get(path)).status).toBe(400)
     })
 
     afterAll(async () => {
@@ -174,6 +213,7 @@ describe.skipIf(!mongoUri)("OAuth callback binding against MongoDB", () => {
         Object.assign(fetchRetryDefaults, originalRetryDefaults)
         globalThis.fetch = originalFetch
         providerRateLimiters.delete("spotify")
+        providerRateLimiters.delete("lastfm")
         for (const [name, value] of Object.entries(originalGlobals)) {
             if (value === undefined) delete globals[name]
             else globals[name] = value

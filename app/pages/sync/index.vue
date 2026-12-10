@@ -3,7 +3,7 @@ import {AlertTriangle, ArrowLeftRight, ArrowRight, CirclePause, ListMusic, Loade
 import type {ConnectedAccount, PlaylistSummary, SyncTaskSummary} from "~/types/api"
 import {formatSyncProgressMessage} from "~~/shared/sync-progress"
 import {isAwaitingFirstSync, isSyncInProgress, syncTaskBusyMessage} from "~~/shared/sync-task-activity"
-import {accountSyncConflictMessage, accountSyncsBlockingAllPairs, allPairsBlockedMessage, findAccountSyncBetweenProviders, type Provider, type SyncTaskDirection} from "~~/shared/types/domain"
+import {accountSyncConflictMessage, accountSyncsBlockingAllPairs, allPairsBlockedMessage, findAccountSyncBetweenProviders, providerDisplayNames, providerFlags, type Provider, type SyncTaskDirection} from "~~/shared/types/domain"
 
 definePageMeta({middleware: "auth"})
 usePageSeo({title: "My Sync Tasks", robots: "noindex"})
@@ -14,13 +14,8 @@ const {data: taskData, refresh: refreshTasks} = await useFetch<{tasks: SyncTaskS
 const showCreate = ref(false)
 const sourceAccountId = ref("")
 const destinationAccountId = ref("")
-const sourcePlaylistId = ref("")
-const destinationPlaylistId = ref("")
 const syncDirection = ref<SyncTaskDirection>("one-way")
-const sourcePlaylists = ref<PlaylistSummary[]>([])
-const destinationPlaylists = ref<PlaylistSummary[]>([])
 const taskBuilder = useTemplateRef<HTMLElement>("taskBuilder")
-const loadingPlaylists = ref(false)
 const busyTask = ref("")
 const submitting = ref(false)
 const errorMessage = ref("")
@@ -29,6 +24,9 @@ const taskPendingDelete = ref<SyncTaskSummary | null>(null)
 const deleteError = ref("")
 const allPlaylistsId = "__all__"
 const createPlaylistId = "__create__"
+
+const {playlistId: sourcePlaylistId, playlists: sourcePlaylists, playlist: sourcePlaylist, loaded: sourcePlaylistsLoaded} = useAccountPlaylistSelection(sourceAccountId, (id) => loadPlaylists(id), showPlaylistLoadError)
+const {playlistId: destinationPlaylistId, playlists: destinationPlaylists, playlist: destinationPlaylist, loaded: destinationPlaylistsLoaded} = useAccountPlaylistSelection(destinationAccountId, (id) => loadPlaylists(id, true), showPlaylistLoadError)
 
 const allAccounts = computed(() => accountData.value?.accounts || [])
 const accounts = computed(() => allAccounts.value.filter((account) => isProviderEnabled(account.provider)))
@@ -62,12 +60,17 @@ const effectiveDirection = computed<SyncTaskDirection>({
         if (!syncAllPlaylists.value) syncDirection.value = value
     }
 })
-const sourcePlaylist = computed(() => sourcePlaylists.value.find((playlist) => playlist.id === sourcePlaylistId.value))
-const destinationPlaylist = computed(() => destinationPlaylists.value.find((playlist) => playlist.id === destinationPlaylistId.value))
 const createDestinationPlaylist = computed(() => destinationPlaylistId.value === createPlaylistId)
 const oneWayLabels = computed(() => effectiveDirection.value === "one-way")
 const selectedSourceProvider = computed(() => accountProvider(sourceAccountId.value))
 const selectedDestinationProvider = computed(() => accountProvider(destinationAccountId.value))
+const destinationVirtualPlaylist = computed(() => selectedDestinationProvider.value && providerFlags[selectedDestinationProvider.value].virtualPlaylistId)
+const destinationPlaylistRestriction = computed(() => {
+    const provider = selectedDestinationProvider.value
+    if (!provider || !destinationVirtualPlaylist.value) return ""
+    const name = destinationPlaylists.value.find((playlist) => playlist.id === destinationVirtualPlaylist.value)?.name
+    return `${providerDisplayNames[provider]} can't create playlists, so it can only sync into ${name || "its existing playlist"}.`
+})
 // Apple Music lets apps add songs but not remove them, which changes what a sync can do on that side.
 const writesToAppleMusic = computed(() => selectedDestinationProvider.value === "apple" || (effectiveDirection.value === "two-way" && selectedSourceProvider.value === "apple"))
 const appleMusicRemovalNote = "Apple Music does not let apps remove songs, so songs removed on the other side stay in Apple Music until you remove them there."
@@ -78,7 +81,16 @@ const conflictingFullSync = computed(() => {
     return findAccountSyncBetweenProviders(taskProviderPairs.value, sourceProvider, destinationProvider)
 })
 const fullSyncConflictMessage = computed(() => (conflictingFullSync.value ? accountSyncConflictMessage(conflictingFullSync.value) : ""))
-const canSubmit = computed(() => !conflictingFullSync.value && !!sourceAccountId.value && !!destinationAccountId.value && (syncAllPlaylists.value || (!!sourcePlaylist.value && (!!destinationPlaylist.value || createDestinationPlaylist.value))))
+const canSubmit = computed(
+    () =>
+        !conflictingFullSync.value &&
+        !!selectedSourceProvider.value &&
+        !!selectedDestinationProvider.value &&
+        sourceAccountId.value !== destinationAccountId.value &&
+        sourcePlaylistsLoaded.value &&
+        destinationPlaylistsLoaded.value &&
+        (syncAllPlaylists.value ? !destinationVirtualPlaylist.value : !!sourcePlaylist.value && (!!destinationPlaylist.value || (createDestinationPlaylist.value && !destinationVirtualPlaylist.value)))
+)
 
 function accountProvider(accountId: string): Provider | undefined {
     return allAccounts.value.find((account) => account.id === String(accountId))?.provider
@@ -90,7 +102,7 @@ function playlistLabel(playlist: PlaylistSummary) {
 
 function selectMatchingDestination() {
     if (!sourcePlaylist.value || !destinationAccountId.value) return
-    destinationPlaylistId.value = destinationPlaylists.value.find((playlist) => playlist.name === sourcePlaylist.value?.name)?.id || ""
+    destinationPlaylistId.value = destinationPlaylists.value.find((playlist) => (destinationVirtualPlaylist.value ? playlist.id === destinationVirtualPlaylist.value : playlist.name === sourcePlaylist.value?.name))?.id || ""
 }
 
 async function openCreate() {
@@ -107,30 +119,18 @@ async function toggleCreate() {
     await openCreate()
 }
 
-async function loadPlaylists(accountId: string, target: "source" | "destination") {
-    if (!accountId) return
-    loadingPlaylists.value = true
+async function loadPlaylists(accountId: string, writableOnly = false) {
     errorMessage.value = ""
-    try {
-        const writable = target === "destination" ? "?writable=1" : ""
-        const result = await $fetch<{playlists: PlaylistSummary[]}>(`/api/accounts/${accountId}/playlists${writable}`)
-        if (target === "source") {
-            sourcePlaylists.value = result.playlists
-            sourcePlaylistId.value = ""
-        } else {
-            destinationPlaylists.value = result.playlists
-            selectMatchingDestination()
-        }
-    } catch (error) {
-        errorMessage.value = error instanceof Error ? error.message : "Playlists could not be loaded"
-    } finally {
-        loadingPlaylists.value = false
-    }
+    const writable = writableOnly ? "?writable=1" : ""
+    const result = await $fetch<{playlists: PlaylistSummary[]}>(`/api/accounts/${accountId}/playlists${writable}`)
+    return result.playlists
 }
 
-watch(sourceAccountId, (value) => loadPlaylists(value, "source"))
-watch(destinationAccountId, (value) => loadPlaylists(value, "destination"))
-watch(sourcePlaylistId, selectMatchingDestination)
+function showPlaylistLoadError(error: unknown) {
+    errorMessage.value = error instanceof Error ? error.message : "Playlists could not be loaded"
+}
+
+watch([sourcePlaylist, destinationPlaylists], selectMatchingDestination)
 
 async function createTask() {
     if (!canSubmit.value) return
@@ -326,9 +326,9 @@ onUnmounted(() => {
                 >
                 <label
                     ><span>{{ oneWayLabels ? "Master playlist" : "Source playlist" }}</span
-                    ><select v-model="sourcePlaylistId" :disabled="!sourceAccountId || loadingPlaylists">
+                    ><select v-model="sourcePlaylistId" :disabled="!sourcePlaylistsLoaded" :aria-describedby="destinationPlaylistRestriction ? 'destination-playlist-restriction' : undefined">
                         <option value="">Choose playlist</option>
-                        <option :value="allPlaylistsId">ALL Playlists</option>
+                        <option :value="allPlaylistsId" :disabled="!!destinationVirtualPlaylist">ALL Playlists</option>
                         <option v-for="playlist in sourcePlaylists" :key="playlist.id" :value="playlist.id">{{ playlistLabel(playlist) }}</option>
                     </select></label
                 >
@@ -340,19 +340,22 @@ onUnmounted(() => {
                     ><span>{{ oneWayLabels ? "Mirror account" : "Destination account" }}</span
                     ><select v-model="destinationAccountId">
                         <option value="">Choose account</option>
-                        <option v-for="account in accounts.filter((item) => item.id !== sourceAccountId)" :key="account.id" :value="account.id">{{ account.provider }} · {{ account.displayName }}</option>
+                        <option v-for="account in accounts.filter((item) => item.id !== sourceAccountId)" :key="account.id" :value="account.id" :disabled="syncAllPlaylists && !!providerFlags[account.provider].virtualPlaylistId">
+                            {{ account.provider }} · {{ account.displayName }}
+                        </option>
                     </select></label
                 >
                 <label
                     ><span>{{ oneWayLabels ? "Mirror playlist" : "Destination playlist" }}</span
-                    ><select v-model="destinationPlaylistId" :disabled="!destinationAccountId || loadingPlaylists || syncAllPlaylists">
+                    ><select v-model="destinationPlaylistId" :disabled="!destinationPlaylistsLoaded || syncAllPlaylists">
                         <option v-if="syncAllPlaylists" value="">Auto</option>
                         <option value="">Choose playlist</option>
-                        <option v-if="sourcePlaylist" :value="createPlaylistId">Create new playlist: {{ sourcePlaylist.name }}</option>
+                        <option v-if="sourcePlaylist && !destinationVirtualPlaylist" :value="createPlaylistId">Create new playlist: {{ sourcePlaylist.name }}</option>
                         <option v-for="playlist in destinationPlaylists" :key="playlist.id" :value="playlist.id">{{ playlistLabel(playlist) }}</option>
                     </select></label
                 >
             </div>
+            <div v-if="destinationPlaylistRestriction" id="destination-playlist-restriction" class="notice notice-warning"><AlertTriangle :size="18" />{{ destinationPlaylistRestriction }}</div>
             <div v-if="fullSyncConflictMessage" class="notice notice-warning" role="alert"><AlertTriangle :size="18" />{{ fullSyncConflictMessage }}</div>
             <fieldset class="direction-picker">
                 <legend class="sr-only">Sync direction</legend>
@@ -374,6 +377,7 @@ onUnmounted(() => {
                     <template v-if="writesToAppleMusic">{{ appleMusicRemovalNote }}</template>
                 </p>
                 <p v-else-if="effectiveDirection === 'one-way' && writesToAppleMusic" class="builder-warning">Songs already in the Apple Music playlist are kept. {{ appleMusicRemovalNote }}</p>
+                <p v-else-if="effectiveDirection === 'one-way' && destinationVirtualPlaylist" class="builder-warning">Songs not in the master playlist will be removed from the target.</p>
                 <p v-else-if="effectiveDirection === 'one-way'" class="builder-warning">The target playlist will be fully cleared once the sync starts.</p>
                 <p v-else>
                     The first run adds each playlist's missing tracks to the other. Later runs reconcile changes in both directions.

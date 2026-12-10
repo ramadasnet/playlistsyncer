@@ -3,7 +3,7 @@ import {createHmac, randomBytes} from "node:crypto"
 import type {H3Event} from "h3"
 import {ObjectId} from "mongodb"
 import {collections} from "../../data/collections"
-import {isCreemConfigured, requireConfig} from "../../utils/config"
+import {getServerConfig, isCreemConfigured, requireConfig} from "../../utils/config"
 import logger from "../../utils/logger"
 import {hasOpenSubscription} from "../billing/creem"
 
@@ -75,6 +75,9 @@ export async function destroySession(event: H3Event): Promise<void> {
 
 // Convert the database user into the public session payload.
 export function serializeUser(user: Awaited<ReturnType<typeof requireUser>>) {
+    const config = getServerConfig()
+    const creemConfigured = isCreemConfigured(config)
+    const lifetimePro = Boolean(user.creemLifetimeOrderId)
     return {
         id: user._id?.toHexString(),
         email: user.email,
@@ -82,6 +85,16 @@ export function serializeUser(user: Awaited<ReturnType<typeof requireUser>>) {
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
         weeklySyncSummaryEnabled: Boolean(user.weeklySyncSummaryEnabled),
-        ...(isCreemConfigured() ? {billing: {hasCustomer: Boolean(user.creemCustomerId), status: user.creemSubscriptionStatus, canSubscribe: !hasOpenSubscription(user.creemSubscriptionStatus)}} : {})
+        ...(creemConfigured || lifetimePro
+            ? {
+                  billing: {
+                      hasCustomer: creemConfigured && Boolean(user.creemCustomerId),
+                      status: user.creemSubscriptionStatus,
+                      lifetimePro,
+                      canSubscribe: creemConfigured && !lifetimePro && !hasOpenSubscription(user.creemSubscriptionStatus),
+                      canBuyLifetime: creemConfigured && !lifetimePro && Boolean(config.creemLifetimeProductId && config.creemLifetimeProductId !== config.creemProProductId)
+                  }
+              }
+            : {})
     }
 }

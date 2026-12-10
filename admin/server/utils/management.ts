@@ -25,6 +25,7 @@ export function userView(user: UserDocument) {
         email: user.email || "",
         pendingEmail: user.tempEmail || "",
         weeklySyncSummaryEnabled: Boolean(user.weeklySyncSummaryEnabled),
+        lifetimePro: Boolean(user.creemLifetimeOrderId),
         subscriptionStatus: user.creemSubscriptionStatus,
         subscriptionRenewsAt: user.creemNextTransactionDate,
         createdAt: user.createdAt,

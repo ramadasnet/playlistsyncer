@@ -13,7 +13,7 @@ import logger from "../../utils/logger"
 import {duplicateKeyField, isDuplicateKeyError} from "../../utils/mongodb"
 import {parseObjectId} from "../../utils/object-id"
 import {startTrackedSyncRun} from "../../utils/shutdown"
-import {accountSyncConflictMessage, accountSyncProviderPairKey, findAccountSyncBetweenProviders, type SyncTaskDirection, type SyncTaskDocument} from "~~/shared/types/domain"
+import {accountSyncConflictMessage, accountSyncProviderPairKey, findAccountSyncBetweenProviders, providerDisplayNames, providerFlags, type SyncTaskDirection, type SyncTaskDocument} from "~~/shared/types/domain"
 import {enforceProviderRequestLimit} from "../../utils/user-rate-limit"
 import {withUserLock} from "../../utils/user-lock"
 
@@ -52,6 +52,14 @@ export default defineEventHandler(async (event) => {
         }
         const sourceAccount = accounts.find((account) => account._id?.equals(sourceAccountId))!
         const destinationAccount = accounts.find((account) => account._id?.equals(destinationAccountId))!
+        const sourceVirtual = providerFlags[sourceAccount.provider].virtualPlaylistId
+        const destinationVirtual = providerFlags[destinationAccount.provider].virtualPlaylistId
+        if (destinationVirtual && (body.mode === "account" || body.destination.createNew)) {
+            throw createError({statusCode: 400, statusMessage: `${providerDisplayNames[destinationAccount.provider]} cannot create playlists. Choose its existing playlist instead.`})
+        }
+        if (body.mode === "playlist" && ((sourceVirtual && body.source.playlistId !== sourceVirtual) || (destinationVirtual && body.destination.playlistId !== destinationVirtual))) {
+            throw createError({statusCode: 400, statusMessage: "Select the existing virtual playlist for this provider"})
+        }
         const userTasks = await db.syncTasks.find({userId: user._id!}).toArray()
         const accountTasks = userTasks.filter((task) => task.mode === "account")
         if (accountTasks.length) {

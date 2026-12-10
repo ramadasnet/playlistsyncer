@@ -11,6 +11,7 @@ import {fetchWithRetry} from "../../utils/fetch-retry"
 import logger from "../../utils/logger"
 import {isDuplicateKeyError} from "../../utils/mongodb"
 import {decryptSecret, encryptSecret} from "../../utils/secrets"
+import {exchangeLastfmToken, lastfmAuthorizeUrl} from "./lastfm"
 import {getOAuthProvider, type OAuthProfile} from "./providers"
 import {sendUserEventWebhooks} from "../user-webhooks"
 import {isProviderEnabled} from "../../utils/provider-availability"
@@ -35,8 +36,6 @@ function callbackUrl(provider: Provider): string {
     return `${getServerConfig().appUrl}/api/auth/${provider}/callback`
 }
 
-// Pick the Spotify app for a new authorization: a known client ID wins, else the first app still under its user limit.
-
 // Create a PKCE OAuth transaction and return the provider authorization URL.
 export async function beginOAuth(event: H3Event, provider: Provider): Promise<string> {
     if (!isProviderEnabled(provider)) {
@@ -49,7 +48,6 @@ export async function beginOAuth(event: H3Event, provider: Provider): Promise<st
     }
     const currentUser = await getCurrentUser(event)
     const db = await collections()
-    const definition = getOAuthProvider(provider)
     const state = randomBytes(32).toString("base64url")
     const codeVerifier = randomBytes(48).toString("base64url")
     const challenge = codeChallenge(codeVerifier)
@@ -71,6 +69,8 @@ export async function beginOAuth(event: H3Event, provider: Provider): Promise<st
     setCookie(event, oauthBrowserCookie(state), browserNonce, {...oauthCookieOptions, maxAge: oauthTransactionSeconds})
     logger.info("OAuth.begin", provider, currentUser?._id ? `Linking user ${currentUser._id.toHexString()}` : "New login")
 
+    if (provider === "lastfm") return lastfmAuthorizeUrl(callbackUrl(provider), state)
+    const definition = getOAuthProvider(provider)
     const url = new URL(definition.authorizeUrl)
     url.searchParams.set("client_id", definition.clientId)
     url.searchParams.set("redirect_uri", callbackUrl(provider))
@@ -97,7 +97,7 @@ export async function beginOAuth(event: H3Event, provider: Provider): Promise<st
 }
 
 // Exchange an authorization code for provider access tokens.
-async function exchangeCode(provider: Provider, code: string, codeVerifier: string) {
+async function exchangeCode(provider: Exclude<Provider, "lastfm">, code: string, codeVerifier: string, displayNameHint?: string) {
     const definition = getOAuthProvider(provider)
     const body = new URLSearchParams({
         grant_type: "authorization_code",
@@ -126,7 +126,8 @@ async function exchangeCode(provider: Provider, code: string, codeVerifier: stri
         scope?: string
         id_token?: string
     }
-    return {token, definition}
+    const profile = await definition.fetchProfile(token.access_token, {idToken: token.id_token, nonce: codeChallenge(codeVerifier), displayNameHint})
+    return {token, profile, scopes: definition.scopes}
 }
 
 // Verify that a provider supplied a trusted email address.
@@ -242,9 +243,7 @@ export async function finishOAuth(event: H3Event, provider: Provider, code: stri
             throw createError({statusCode: 401, statusMessage: "Sign in again to connect this provider"})
         }
     }
-    const codeVerifier = await decryptSecret(transaction.codeVerifier)
-    const {token, definition} = await exchangeCode(provider, code, codeVerifier)
-    const profile = await definition.fetchProfile(token.access_token, {idToken: token.id_token, nonce: codeChallenge(codeVerifier), displayNameHint: transaction.displayNameHint})
+    const {token, profile, scopes} = provider === "lastfm" ? await exchangeLastfmToken(code) : await exchangeCode(provider, code, await decryptSecret(transaction.codeVerifier), transaction.displayNameHint)
     const accountIds = [profile.id, ...(profile.previousIds || [])]
     const storedAccounts = await db.providerAccounts.find({provider, externalAccountId: {$in: accountIds}}).toArray()
     const conflictingAccount = storedAccounts.find((account) => account.externalAccountId === profile.id) || storedAccounts[0]
@@ -288,7 +287,7 @@ export async function finishOAuth(event: H3Event, provider: Provider, code: stri
                     accessToken,
                     ...(refreshToken ? {refreshToken} : {}),
                     tokenExpiresAt: keepsProviderSession && token.expires_in ? new Date(now.getTime() + token.expires_in * 1000) : undefined,
-                    scopes: token.scope?.split(" ").filter(Boolean) || definition.scopes,
+                    scopes: token.scope?.split(" ").filter(Boolean) || scopes,
                     connectedAt: now,
                     updatedAt: now
                 }

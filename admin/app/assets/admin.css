@@ -333,6 +333,9 @@ p {
 .provider-dot.apple {
     background: #fa2d48;
 }
+.provider-dot.lastfm {
+    background: #ba0000;
+}
 .provider-dot.amazon {
     background: #187da2;
 }
