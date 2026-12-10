@@ -878,6 +878,27 @@ describe("append-only Apple Music playlists", () => {
         expect(playlistTitles("lastfm", "loved-tracks")).toEqual(["Present", "Missing"])
     })
 
+    test("Loved Tracks sync keeps studio and live versions already present in both playlists", async () => {
+        const titles = ["Song", "Song (Live)"]
+        setPlaylist(
+            "spotify",
+            "src",
+            "Mix",
+            titles.map((title, index) => track("spotify", String(index), title, "Artist"))
+        )
+        setPlaylist(
+            "lastfm",
+            "loved-tracks",
+            "Loved Tracks",
+            titles.map((title, index) => track("lastfm", String(index), title, "Artist"))
+        )
+        const taskId = await insertTask({source: side("spotify", "src"), destination: side("lastfm", "loved-tracks")})
+
+        await expect(runSyncTask(taskId, "created")).resolves.toMatchObject({additions: 0, removals: 0})
+        expect(calls.removed).toEqual([])
+        expect(playlistTitles("lastfm", "loved-tracks")).toEqual(titles)
+    })
+
     test("a first one-way run keeps the Apple Music target and adds only missing tracks", async () => {
         const present = track("spotify", "1", "Present", "Artist", "US0000000001")
         const missing = track("spotify", "2", "Missing", "Artist", "US0000000002")

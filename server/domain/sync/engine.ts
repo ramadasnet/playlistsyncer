@@ -296,7 +296,6 @@ async function applyDesired(
     // An unavailable entry with no snapshot identity is not a song we can reconcile, so it is not removed.
     current = withoutUnknownUnavailable(current)
     const currentByKey = countTracks(current)
-    if (adapter.uniqueTracks) desired = desired.map((track) => ({...track, count: 1}))
     const desiredByKey = new Map(desired.map((track) => [track.key, track]))
     const removedTracks: ProviderTrack[] = []
     const additions: PlannedAddition[] = []
@@ -342,10 +341,11 @@ async function applyDesired(
             }
         )
     }
-    const knownMisses = desired.some((track) => track.count > (currentByKey.get(track.key)?.length || 0)) ? await loadSearchMisses(account) : new Set<string>()
+    const missingCount = (track: ReconciledTrack) => (adapter.uniqueTracks ? 1 : track.count) - (currentByKey.get(track.key)?.length || 0)
+    const knownMisses = desired.some((track) => missingCount(track) > 0) ? await loadSearchMisses(account) : new Set<string>()
     try {
         for (const desiredTrack of desired) {
-            const missing = desiredTrack.count - (currentByKey.get(desiredTrack.key)?.length || 0)
+            const missing = missingCount(desiredTrack)
             // An unavailable entry has no metadata to search with.
             if (missing <= 0 || desiredTrack.reference.unavailable) continue
             for (let count = 0; count < missing; count++) {
