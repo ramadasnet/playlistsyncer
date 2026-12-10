@@ -899,6 +899,25 @@ describe("append-only Apple Music playlists", () => {
         expect(playlistTitles("lastfm", "loved-tracks")).toEqual(titles)
     })
 
+    test("two-way Loved Tracks sync keeps a love when only one duplicate source copy is removed", async () => {
+        const song = track("spotify", "1", "Song", "Artist")
+        const duplicate = {...song, itemId: "duplicate"}
+        const loved = track("lastfm", "1", "Song", "Artist")
+        setPlaylist("spotify", "src", "Mix", [song, duplicate])
+        setPlaylist("lastfm", "loved-tracks", "Loved Tracks", [loved])
+        const taskId = await insertTask({direction: "two-way", source: side("spotify", "src"), destination: side("lastfm", "loved-tracks")})
+        await expect(runSyncTask(taskId, "created")).resolves.toMatchObject({additions: 0, removals: 0})
+
+        setPlaylist("spotify", "src", "Mix", [song])
+        const result = await runSyncTask(taskId, "scheduled")
+
+        expect(result).toMatchObject({additions: 0, removals: 0})
+        expect(calls.added).toEqual([])
+        expect(calls.removed).toEqual([])
+        expect(playlistTitles("spotify", "src")).toEqual(["Song"])
+        expect(playlistTitles("lastfm", "loved-tracks")).toEqual(["Song"])
+    })
+
     test("a first one-way run keeps the Apple Music target and adds only missing tracks", async () => {
         const present = track("spotify", "1", "Present", "Artist", "US0000000001")
         const missing = track("spotify", "2", "Missing", "Artist", "US0000000002")
