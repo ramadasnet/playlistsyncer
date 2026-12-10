@@ -73,8 +73,10 @@ function profileDisplayName(fallback: string, ...names: (string | undefined)[]):
     return names.map((name) => name?.trim()).find(Boolean) || fallback
 }
 
-const oauthProviders: Record<Exclude<Provider, "spotify">, OAuthProvider> & {spotify: Omit<OAuthProvider, "clientIdKey" | "clientSecretKey">} = {
+const oauthProviders: Record<Provider, OAuthProvider> = {
     spotify: {
+        clientIdKey: "spotifyClientId",
+        clientSecretKey: "spotifyClientSecret",
         authorizeUrl: "https://accounts.spotify.com/authorize",
         tokenUrl: "https://accounts.spotify.com/api/token",
         scopes: ["user-read-email", "playlist-read-private", "playlist-read-collaborative", "playlist-modify-private", "playlist-modify-public"],
@@ -230,33 +232,8 @@ const oauthProviders: Record<Exclude<Provider, "spotify">, OAuthProvider> & {spo
     }
 }
 
-export interface SpotifyAppCredentials {
-    clientId: string
-    clientSecret: string
-}
-
-// Spotify dev apps cap the registered users, so several apps can be pooled and rotated.
-// The first pair in spotify.credentials leads the pool.
-export function spotifyCredentialPool(config: ServerConfig = getServerConfig()): SpotifyAppCredentials[] {
-    const pool: SpotifyAppCredentials[] = []
-    for (const entry of config.spotifyCredentials) {
-        if (!pool.some((existing) => existing.clientId === entry.clientId)) {
-            pool.push(entry)
-        }
-    }
-    return pool
-}
-
-// Resolve an OAuth definition with its configured client credentials. A Spotify clientId picks that app from the pool.
-export function getOAuthProvider(provider: Provider, oauthClientId?: string): Omit<OAuthProvider, "clientIdKey" | "clientSecretKey"> & {clientId: string; clientSecret: string} {
-    if (provider === "spotify") {
-        const pool = spotifyCredentialPool()
-        const credentials = oauthClientId ? pool.find((entry) => entry.clientId === oauthClientId) : pool[0]
-        if (!credentials) {
-            throw createError({statusCode: 503, statusMessage: "Missing required configuration: spotify.credentials"})
-        }
-        return {...oauthProviders.spotify, clientId: credentials.clientId, clientSecret: credentials.clientSecret}
-    }
+// Resolve an OAuth definition with its configured client credentials.
+export function getOAuthProvider(provider: Provider): Omit<OAuthProvider, "clientIdKey" | "clientSecretKey"> & {clientId: string; clientSecret: string} {
     const definition = oauthProviders[provider]
     return {
         ...definition,
@@ -267,9 +244,6 @@ export function getOAuthProvider(provider: Provider, oauthClientId?: string): Om
 
 // Check whether every credential a provider needs exists.
 export function hasOAuthCredentials(provider: Provider, config: ServerConfig = getServerConfig()): boolean {
-    if (provider === "spotify") {
-        return spotifyCredentialPool(config).length > 0
-    }
     const definition = oauthProviders[provider]
     return [definition.clientIdKey, definition.clientSecretKey, ...(definition.extraConfigKeys || [])].every((key) => Boolean(config[key]))
 }

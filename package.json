@@ -1,6 +1,6 @@
 {
     "name": "playlistsyncer",
-    "version": "26.457.11820",
+    "version": "26.504.1532",
     "type": "module",
     "private": true,
     "scripts": {
@@ -20,13 +20,12 @@
         "preview": "nuxt preview",
         "postinstall": "nuxt prepare",
         "test": "bun test",
-        "typecheck": "nuxt typecheck",
-        "extension:build": "bun extension/build.ts",
-        "extension:typecheck": "tsc -p extension"
+        "typecheck": "nuxt typecheck"
     },
     "dependencies": {
         "@pinia/nuxt": "^1.0.3",
         "anyhow": "^3.4.0",
+        "creem": "^1.13.0",
         "lucide-vue-next": "^1.0.0",
         "mongodb": "^7.7.0",
         "nodemailer": "^10.2.1",
@@ -40,7 +39,6 @@
         "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@types/chrome": "^0.3.7",
         "@types/node": "^26.6.5",
         "@types/nodemailer": "^8.0.2",
         "prettier": "^3.9.10",

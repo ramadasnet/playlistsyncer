@@ -6,7 +6,8 @@ import {fetchRetryDefaults} from "../server/utils/fetch-retry"
 
 const originalFetch = globalThis.fetch
 const config = getServerConfig()
-const originalSpotifyCredentials = config.spotifyCredentials
+const originalSpotifyClientId = config.spotifyClientId
+const originalSpotifyClientSecret = config.spotifyClientSecret
 const originalSoundCloudClientId = config.soundcloudClientId
 const originalSoundCloudClientSecret = config.soundcloudClientSecret
 const originalAmazonClientId = config.amazonClientId
@@ -16,14 +17,16 @@ const fetchMock = mock(async (): Promise<Response> => new Response(JSON.stringif
 
 describe("OAuth provider profile requests", () => {
     beforeEach(() => {
-        config.spotifyCredentials = [{clientId: "test-client-id", clientSecret: "test-client-secret"}]
+        config.spotifyClientId = "test-client-id"
+        config.spotifyClientSecret = "test-client-secret"
         globalThis.fetch = fetchMock as typeof fetch
         fetchMock.mockReset()
         Object.assign(fetchRetryDefaults, {baseDelayMs: 0, maxDelayMs: 0})
     })
 
     afterAll(() => {
-        config.spotifyCredentials = originalSpotifyCredentials
+        config.spotifyClientId = originalSpotifyClientId
+        config.spotifyClientSecret = originalSpotifyClientSecret
         config.soundcloudClientId = originalSoundCloudClientId
         config.soundcloudClientSecret = originalSoundCloudClientSecret
         config.amazonClientId = originalAmazonClientId

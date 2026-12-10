@@ -5,8 +5,7 @@ import {getServerConfig} from "../utils/config"
 
 const mutationMethods = new Set(["POST", "PUT", "PATCH", "DELETE"])
 // Sign in with Apple posts its callback from appleid.apple.com; the handler only redirects to the GET callback.
-// The browser extension authenticates with a bearer token instead of cookies, so CSRF checks do not apply.
-const externalRoutes = ["/api/auth/apple/callback", "/api/extension/"]
+const externalRoutes = new Set(["/api/auth/apple/callback", "/api/webhooks/creem"])
 const csrfCookie = "ps_csrf"
 const csrfHeader = "x-csrf-token"
 
@@ -50,7 +49,7 @@ export default defineEventHandler((event) => {
         "Content-Security-Policy": contentSecurityPolicy()
     })
     const path = getRequestURL(event).pathname
-    if (!mutationMethods.has(event.method) || externalRoutes.some((prefix) => path.startsWith(prefix))) {
+    if (!mutationMethods.has(event.method) || externalRoutes.has(path)) {
         issueCsrfCookie(event)
         return
     }

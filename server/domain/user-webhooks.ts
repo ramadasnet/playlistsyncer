@@ -13,7 +13,6 @@ function webhookUser(user: UserDocument) {
         email: user.email,
         displayName: user.displayName,
         avatarUrl: user.avatarUrl,
-        spotifyClientId: user.spotifyClientId,
         createdAt: user.createdAt,
         lastLoginAt: user.lastLoginAt
     }

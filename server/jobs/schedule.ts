@@ -13,6 +13,7 @@ import {runSyncCleanup} from "./routes/sync-cleanup"
 import {runSyncDue} from "./routes/sync-due"
 import {runSyncTask} from "./routes/sync-task"
 import {runWeeklySyncSummary} from "./routes/weekly-sync-summary"
+import {runSubscriptionSync} from "./routes/subscription-sync"
 
 export const defaultJobsPath = join(dirname(fileURLToPath(import.meta.url)), "../../jobs.json")
 
@@ -22,6 +23,7 @@ const parameterSchemas = {
     "sync-due": z.object({limit: limitParameter}).strict(),
     "sync-task": z.object({id: z.string().refine((value) => ObjectId.isValid(value), {message: "must be a task id"})}).strict(),
     "weekly-sync-summary": z.object({limit: limitParameter}).strict(),
+    "subscription-sync": z.object({}).strict(),
     "sync-cleanup": z
         .object({
             runRetentionMonths: monthsParameter,
@@ -35,7 +37,7 @@ const parameterSchemas = {
 
 const scheduledJobSchema = z
     .object({
-        name: z.enum(["sync-due", "sync-task", "weekly-sync-summary", "sync-cleanup"]),
+        name: z.enum(["sync-due", "sync-task", "weekly-sync-summary", "sync-cleanup", "subscription-sync"]),
         schedule: z.string().trim().min(1),
         parameters: z.record(z.string(), z.unknown()).optional()
     })
@@ -101,6 +103,8 @@ export async function runConfiguredJob(job: ScheduledJob): Promise<unknown> {
             return runWeeklySyncSummary(job.parameters.limit)
         case "sync-cleanup":
             return runSyncCleanup(job.parameters)
+        case "subscription-sync":
+            return runSubscriptionSync()
     }
 }
 

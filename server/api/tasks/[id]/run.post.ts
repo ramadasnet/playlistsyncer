@@ -1,7 +1,6 @@
 // Manually run an owned, idle task.
 import {collections} from "../../../data/collections"
 import {requireUser} from "../../../domain/auth/session"
-import {assertExtensionAccountsOnline} from "../../../domain/extension/clients"
 import {beginSyncTask, completeSyncTask} from "../../../domain/sync/engine"
 import {assertSyncTaskIdle} from "../../../domain/sync/task-activity"
 import logger from "../../../utils/logger"
@@ -20,9 +19,6 @@ export default defineEventHandler(async (event) => {
         throw createError({statusCode: 404, statusMessage: "Sync task not found"})
     }
     await assertSyncTaskIdle(task)
-    if (task.browserExtension) {
-        assertExtensionAccountsOnline(await db.providerAccounts.find({_id: {$in: [task.source.providerAccountId, task.destination.providerAccountId]}, userId: user._id!}).toArray())
-    }
     logger.info("Tasks.run", `Task ${taskId.toHexString()}`, `User ${user._id!.toHexString()}`)
     const {context, finished} = await startTrackedSyncRun(() => beginSyncTask(taskId, "manual"), completeSyncTask)
     event.waitUntil(
