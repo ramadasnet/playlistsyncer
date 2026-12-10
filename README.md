@@ -409,10 +409,11 @@ Scheduled work runs inside the jobs process (`bun run jobs`), not in the website
 | --------------------- | ------------------------------------------------------------------------------ | -------------------------------------- |
 | `sync-due`            | Up to `limit` sync tasks whose `nextRunAt` is due (default 10, maximum 100)    | `limit`                                |
 | `weekly-sync-summary` | Weekly playlist summaries for up to `limit` accounts (default 25, maximum 100) | `limit`                                |
+| `subscription-sync`   | Reconciles Creem subscription status and payment dates                         | None                                   |
 | `sync-task`           | One synchronization task                                                       | `id` (required): the task's MongoDB id |
 | `sync-cleanup`        | Deletes expired documents, old sync runs, and inactive users without tasks     | See below                              |
 
-`schedule` is a 5-field cron expression (`minute hour day month weekday`) evaluated in UTC, or one of `@hourly`, `@daily`, `@weekly`, and `@monthly`. When both day-of-month and weekday are restricted, the job runs if either matches. A job that is still running when its next tick arrives is skipped until it finishes. The committed file runs `sync-due` at the top of every hour, `weekly-sync-summary` at 15 minutes past every hour, and `sync-cleanup` every Sunday and Wednesday at 05:00 UTC.
+`schedule` is a 5-field cron expression (`minute hour day month weekday`) evaluated in UTC, or one of `@hourly`, `@daily`, `@weekly`, and `@monthly`. When both day-of-month and weekday are restricted, the job runs if either matches. A job that is still running when its next tick arrives is skipped until it finishes. The committed file runs `sync-due` at the top of every hour, `weekly-sync-summary` at 15 minutes past every hour, `subscription-sync` daily at 04:30 UTC, and `sync-cleanup` every Sunday and Wednesday at 05:00 UTC.
 
 `PLS_sync_intervalMinutes` sets how long after a successful sync that task becomes due again. The cron expression only decides how often the jobs process looks for due work. Hourly is enough for the default 720-minute interval. Weekly summaries can run hourly too: each opted-in account is due only every seven days, and a call with no changes does not send mail.
 
