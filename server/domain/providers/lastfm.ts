@@ -20,7 +20,8 @@ function unsupportedPlaylistWrite(): never {
 function toTrack(track: LastfmTrack): ProviderTrack {
     const artist = typeof track.artist === "string" ? track.artist : track.artist.name
     const trackId = `lastfm:${Buffer.from(JSON.stringify([artist, track.name])).toString("base64url")}`
-    return {trackId, itemId: trackId, title: track.name, artists: [artist], url: track.url}
+    const url = track.url?.startsWith("https://www.last.fm/") ? track.url : undefined
+    return {trackId, itemId: trackId, title: track.name, artists: [artist], ...(url ? {url} : {})}
 }
 
 function trackParams(id: string): {artist: string; track: string} {

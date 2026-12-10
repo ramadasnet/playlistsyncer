@@ -116,6 +116,24 @@ describe("Last.fm", () => {
         expect(search.has("artist")).toBe(false)
     })
 
+    test("only exposes HTTPS Last.fm track URLs", async () => {
+        fetchSpy.mockResolvedValueOnce(
+            Response.json({
+                results: {
+                    trackmatches: {
+                        track: [
+                            {name: "Safe", artist: "Artist", url: "https://www.last.fm/music/Artist/_/Safe"},
+                            {name: "Unsafe", artist: "Artist", url: "javascript:alert(1)"},
+                            {name: "Other", artist: "Artist", url: "https://evil.example/track"}
+                        ]
+                    }
+                }
+            })
+        )
+        const candidates = await lastfmAdapter.searchTrackCandidates(account, {trackId: "other", itemId: "other", title: "Safe", artists: ["Artist"]})
+        expect(candidates.map((track) => track.url)).toEqual(["https://www.last.fm/music/Artist/_/Safe", undefined, undefined])
+    })
+
     test("honors Last.fm's API-level rate limit even on HTTP 200", async () => {
         fetchSpy.mockResolvedValueOnce(Response.json({error: 29}, {headers: {"Retry-After": "2"}}))
         await expect(lastfmAdapter.getPlaylistItems(account, playlistId)).rejects.toMatchObject({statusCode: 429})
