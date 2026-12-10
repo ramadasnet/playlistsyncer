@@ -356,8 +356,40 @@ async function confirmDeleteAccount() {
     }
 }
 
+const checkoutPollDelayMs = 2000
+const checkoutPollMaxAttempts = 10
+let checkoutPollTimer: ReturnType<typeof setTimeout> | undefined
+let accountUnmounted = false
+
+// Refresh the session after checkout until the billing webhook updates subscription state.
+async function pollCheckoutConfirmation(attempt = 1) {
+    if (accountUnmounted || !auth.user?.billing?.canSubscribe) {
+        return
+    }
+    try {
+        const result = await api<{user: SessionUser | null}>("/api/me")
+        if (accountUnmounted || !result.user) {
+            return
+        }
+        auth.setUser(result.user)
+        if (!result.user.billing?.canSubscribe) {
+            return
+        }
+    } catch {
+        // Retry transient fetch failures until the attempt cap is reached.
+    }
+    if (!accountUnmounted && attempt < checkoutPollMaxAttempts) {
+        checkoutPollTimer = setTimeout(() => {
+            void pollCheckoutConfirmation(attempt + 1)
+        }, checkoutPollDelayMs)
+    }
+}
+
 onMounted(() => {
     refresh()
+    if (route.query.checkout === "success" && auth.user?.billing?.canSubscribe) {
+        void pollCheckoutConfirmation()
+    }
     if (appleMusicNeedsAuthorization.value) {
         prepareAppleMusic().catch(() => {
             // The click retries and reports the error.
@@ -365,6 +397,14 @@ onMounted(() => {
     }
     if (route.query.appleMusic === "authorize") {
         runAppleMusicLoginContinuation(continueAppleMusicLogin)
+    }
+})
+
+onUnmounted(() => {
+    accountUnmounted = true
+    if (checkoutPollTimer) {
+        clearTimeout(checkoutPollTimer)
+        checkoutPollTimer = undefined
     }
 })
 </script>
