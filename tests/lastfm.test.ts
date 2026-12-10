@@ -103,6 +103,19 @@ describe("Last.fm", () => {
         expect(fetchSpy).toHaveBeenCalledTimes(3)
     })
 
+    test("supports title-only manual match searches while skipping artistless automated matches", async () => {
+        expect(await lastfmAdapter.searchTrack(account, {trackId: "other", itemId: "other", title: "Jóga", artists: []})).toBeNull()
+        expect(fetchSpy).not.toHaveBeenCalled()
+
+        fetchSpy.mockResolvedValueOnce(Response.json({results: {trackmatches: {track: {name: "Jóga", artist: "Björk"}}}}))
+        const candidates = await lastfmAdapter.searchTrackCandidates(account, {trackId: "other", itemId: "other", title: "Jóga", artists: []})
+        expect(candidates).toHaveLength(1)
+        expect(candidates[0]!.artists).toEqual(["Björk"])
+        const search = new URL(String(fetchSpy.mock.calls[0]![0])).searchParams
+        expect(search.get("track")).toBe("Jóga")
+        expect(search.has("artist")).toBe(false)
+    })
+
     test("honors Last.fm's API-level rate limit even on HTTP 200", async () => {
         fetchSpy.mockResolvedValueOnce(Response.json({error: 29}, {headers: {"Retry-After": "2"}}))
         await expect(lastfmAdapter.getPlaylistItems(account, playlistId)).rejects.toMatchObject({statusCode: 429})

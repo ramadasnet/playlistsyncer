@@ -70,12 +70,13 @@ export const lastfmAdapter: ProviderAdapter = {
     async searchTrackCandidates(_account, track) {
         const title = searchableTitle(track.title)
         const artist = track.artists[0]?.trim()
-        if (!title || !artist) return []
-        const {results} = await lastfmRequest<{results?: {trackmatches?: {track?: LastfmTrack | LastfmTrack[]}}}>("track.search", {track: title, artist, limit: "10"})
+        if (!title) return []
+        const {results} = await lastfmRequest<{results?: {trackmatches?: {track?: LastfmTrack | LastfmTrack[]}}}>("track.search", {track: title, ...(artist ? {artist} : {}), limit: "10"})
         const matches = results?.trackmatches?.track
         return matches ? [matches].flat().map(toTrack) : []
     },
     async searchTrack(account, track) {
+        if (!track.artists[0]?.trim()) return null
         return findBestTrackMatch(track, await this.searchTrackCandidates(account, track))
     },
     async getTrackDurations() {
