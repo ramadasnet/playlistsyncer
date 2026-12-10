@@ -10,7 +10,8 @@
             "clientSecret": ""
         },
         "sessionHours": 8,
-        "url": "https://admin.playlistsyncer.com"
+        // Exact external origin; must be set in production (e.g. PLS_admin_url).
+        "url": ""
     },
     "amazon": {
         "clientId": "",

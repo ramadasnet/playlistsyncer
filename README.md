@@ -64,15 +64,15 @@ After the normal root dependency installation, run `bun run admin:dev` to serve 
 
 Admin settings are server-only:
 
-| Variable                        | Description                                                                         | Default                 |
-| ------------------------------- | ----------------------------------------------------------------------------------- | ----------------------- |
-| `PLS_admin_url`                 | Exact external origin; HTTPS is required in production                              | `http://localhost:3009` |
-| `PLS_admin_google_clientId`     | Google OAuth web client ID for staff login                                          | Unset                   |
-| `PLS_admin_google_clientSecret` | Corresponding Google client secret                                                  | Unset                   |
-| `PLS_admin_allowedEmails`       | Comma-separated verified Google email addresses permitted to administer the service | Empty; nobody allowed   |
-| `PLS_admin_sessionHours`        | Absolute session lifetime, from 1 to 24 hours                                       | `8`                     |
+| Variable                        | Description                                                                         | Default                                                                |
+| ------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `PLS_admin_url`                 | Exact external origin; HTTPS is required in production                              | `http://localhost:3009` in development; empty in production (required) |
+| `PLS_admin_google_clientId`     | Google OAuth web client ID for staff login                                          | Unset                                                                  |
+| `PLS_admin_google_clientSecret` | Corresponding Google client secret                                                  | Unset                                                                  |
+| `PLS_admin_allowedEmails`       | Comma-separated verified Google email addresses permitted to administer the service | Empty; nobody allowed                                                  |
+| `PLS_admin_sessionHours`        | Absolute session lifetime, from 1 to 24 hours                                       | `8`                                                                    |
 
-Set `PLS_admin_allowedEmails=igor@ramadas.net` in production. Create a Google OAuth **Web application** client, enable the `openid email profile` scopes, and register these exact authorized redirect URIs for the relevant environments:
+Set `PLS_admin_url` and `PLS_admin_allowedEmails` in production (for example `PLS_admin_allowedEmails=admin@example.com`). Create a Google OAuth **Web application** client, enable the `openid email profile` scopes, and register these exact authorized redirect URIs for the relevant environments:
 
 - `http://localhost:3009/api/auth/callback`
 

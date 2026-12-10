@@ -19,7 +19,7 @@ export function parseAdminConfig(env: Record<string, string | undefined>) {
             sessionHours: z.coerce.number().int().min(1).max(24).default(8)
         })
         .parse({
-            url: readSetting("admin.url", env),
+            url: readSetting("admin.url", env) || (production ? "" : "http://localhost:3009"),
             googleClientId: readSetting("admin.google.clientId", env),
             googleClientSecret: readSetting("admin.google.clientSecret", env),
             allowedEmails: allowedEmails(readSetting("admin.allowedEmails", env)),
