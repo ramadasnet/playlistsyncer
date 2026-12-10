@@ -29,7 +29,9 @@ const db = {
         }
     },
     users: {
-        findOne: async () => {
+        findOne: async (filter: Record<string, unknown>) => {
+            // No account is linked to a subscription of another product.
+            if ("creemSubscriptionId" in filter) return null
             applyCalls += 1
             if (failNextApply) {
                 failNextApply = false

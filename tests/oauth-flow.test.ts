@@ -388,6 +388,7 @@ describe.skipIf(!mongoUri)("OAuth callback binding against MongoDB", () => {
         const {clientId, state} = await browser.beginDetails()
         expect(clientId).toBe("spotify-client")
         expect((await browser.callback(state)).status).toBe(200)
+        await trackSessionUser(browser)
         expect(tokenExchangeAuthorizations).toEqual([`Basic ${Buffer.from("spotify-client:spotify-secret").toString("base64")}`])
     })
 

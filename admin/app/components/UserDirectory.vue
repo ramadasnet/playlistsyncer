@@ -167,8 +167,10 @@ async function remove() {
                     <template v-if="detail.user.subscriptionStatus">
                         <dt>Subscription</dt>
                         <dd>{{ detail.user.subscriptionStatus.replaceAll("_", " ") }}</dd>
-                        <dt>Next payment</dt>
-                        <dd><DateLabel :value="detail.user.subscriptionRenewsAt" /></dd>
+                        <template v-if="['active', 'trialing'].includes(detail.user.subscriptionStatus)">
+                            <dt>Next payment</dt>
+                            <dd><DateLabel :value="detail.user.subscriptionRenewsAt" /></dd>
+                        </template>
                     </template>
                     <dt>Connected accounts</dt>
                     <dd>

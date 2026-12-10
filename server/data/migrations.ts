@@ -21,8 +21,9 @@ const migrations = [
     {
         id: "remove-browser-extension-and-spotify-pool",
         async run(database: Db) {
-            await database.collection("syncTasks").updateMany({browserExtension: true}, {$set: {status: "paused", pauseReason: "user", updatedAt: new Date()}, $unset: {browserExtension: ""}})
-            await database.collection("providerAccounts").deleteMany({connection: "extension"})
+            const paused = await database.collection("syncTasks").updateMany({browserExtension: true}, {$set: {status: "paused", pauseReason: "user", updatedAt: new Date()}, $unset: {browserExtension: ""}})
+            const removed = await database.collection("providerAccounts").deleteMany({connection: "extension"})
+            logger.info("Database.migrate", `Paused browser-extension tasks ${paused.modifiedCount}`, `Deleted extension accounts ${removed.deletedCount}`)
             for (const name of ["extensionAuthCodes", "extensionClients"]) {
                 if ((await database.listCollections({name}, {nameOnly: true}).toArray()).length) {
                     await database.collection(name).drop()

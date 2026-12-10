@@ -1,6 +1,6 @@
 // Store signed Creem subscription updates.
 import {Creem, HTTPClient} from "creem"
-import type {SubscriptionEntity, WebhookEventEntity} from "creem/models/components"
+import type {CheckoutEntity, SubscriptionEntity, WebhookEventEntity} from "creem/models/components"
 import {CreemError} from "creem/models/errors"
 import {createError} from "h3"
 import {ObjectId, type Filter} from "mongodb"
@@ -36,7 +36,7 @@ type ApplySubscriptionOptions = {
     // Skip the write when the account no longer has this subscription id and Creem update time.
     onlyIfUnchanged?: {subscriptionId: string; subscriptionUpdatedAt?: Date}
 }
-type ApplySubscriptionOutcome = "updated" | "unchanged" | "missing" | "skipped"
+export type ApplySubscriptionOutcome = "updated" | "unchanged" | "missing" | "skipped"
 const paidStatuses = new Set(["active", "trialing", "scheduled_cancel"])
 const closedStatuses = ["canceled", "expired"]
 const subscriptionDateFields = [
@@ -74,29 +74,56 @@ export function noPendingCheckoutFilter(now = new Date()): Filter<UserDocument> 
     return {$or: [{creemCheckoutStartedAt: {$exists: false}}, {creemCheckoutStartedAt: {$lt: new Date(now.getTime() - creemCheckoutPendingMs)}}]}
 }
 
+// A checkout reservation without a Creem checkout id this old belongs to a request that died before Creem answered.
+export const creemCheckoutCreateTimeoutMs = 10 * 60 * 1000
+
+/**
+ * What the account's pending checkout can still do:
+ * none when there is no checkout or it can no longer be paid (it is then forgotten), open while it can be paid,
+ * processing after payment until its webhook is applied, and creating while another request is still asking Creem for it.
+ */
+export type PendingCheckout = {state: "none"} | {state: "open"; checkoutUrl?: string; productId?: string} | {state: "processing"} | {state: "creating"}
+
+/**
+ * Ask Creem what the account's pending checkout can still do, and forget it when it can no longer be paid.
+ * Throws a 503 when Creem cannot be asked, so nothing proceeds on an unknown checkout.
+ */
+export async function readPendingCheckout(user: UserDocument, now = new Date()): Promise<PendingCheckout> {
+    if (!user._id || !hasPendingCheckout(user, now)) return {state: "none"}
+    const db = await collections()
+    if (!user.creemCheckoutId) {
+        if (now.getTime() - user.creemCheckoutStartedAt!.getTime() < creemCheckoutCreateTimeoutMs) return {state: "creating"}
+        await db.users.updateOne({_id: user._id, creemCheckoutStartedAt: user.creemCheckoutStartedAt, creemCheckoutId: {$exists: false}}, {$unset: {creemCheckoutStartedAt: ""}})
+        logger.warn("Creem.pendingCheckout", `User ${user._id.toHexString()}`, "Abandoned checkout reservation cleared")
+        return {state: "none"}
+    }
+    if (!isCreemConfigured()) return {state: "processing"}
+    let checkout: CheckoutEntity | undefined
+    try {
+        checkout = await getCreem().checkouts.retrieve(user.creemCheckoutId)
+    } catch (error) {
+        if (!(error instanceof CreemError && error.statusCode === 404)) {
+            logger.warn("Creem.pendingCheckout", `User ${user._id.toHexString()}`, `Checkout ${user.creemCheckoutId}`, error)
+            throw createError({statusCode: 503, statusMessage: "Could not confirm the checkout status with Creem. Try again later"})
+        }
+        // Creem cannot complete a checkout it does not know.
+    }
+    if (checkout?.status === "pending") {
+        return {state: "open", checkoutUrl: checkout.checkoutUrl, productId: typeof checkout.product === "string" ? checkout.product : checkout.product?.id}
+    }
+    // A paid checkout stays reserved until checkout.completed applies the subscription and clears it.
+    if (checkout && checkout.status !== "expired") return {state: "processing"}
+    await db.users.updateOne({_id: user._id, creemCheckoutId: user.creemCheckoutId}, {$unset: {creemCheckoutId: "", creemCheckoutStartedAt: ""}})
+    logger.info("Creem.pendingCheckout", `User ${user._id.toHexString()}`, `Checkout ${user.creemCheckoutId}`, "Expired checkout cleared")
+    return {state: "none"}
+}
+
 /**
  * Ask Creem whether the account's pending checkout can still be paid, and forget it when it cannot.
  * @returns True when the checkout expired and was cleared. False while it may still create a subscription.
  */
 export async function settlePendingCheckout(user: UserDocument): Promise<boolean> {
-    if (!user._id || !user.creemCheckoutId || !isCreemConfigured()) return false
-    let expired: boolean
-    try {
-        const checkout = await getCreem().checkouts.retrieve(user.creemCheckoutId)
-        expired = checkout.status === "expired"
-    } catch (error) {
-        if (!(error instanceof CreemError && error.statusCode === 404)) {
-            logger.warn("Creem.settleCheckout", `User ${user._id.toHexString()}`, `Checkout ${user.creemCheckoutId}`, error)
-            throw createError({statusCode: 503, statusMessage: "Could not confirm the checkout status with Creem. Try again later"})
-        }
-        // Creem cannot complete a checkout it does not know.
-        expired = true
-    }
-    if (!expired) return false
-    const db = await collections()
-    await db.users.updateOne({_id: user._id, creemCheckoutId: user.creemCheckoutId}, {$unset: {creemCheckoutId: "", creemCheckoutStartedAt: ""}})
-    logger.info("Creem.settleCheckout", `User ${user._id.toHexString()}`, `Checkout ${user.creemCheckoutId}`, "Expired checkout cleared")
-    return true
+    return (await readPendingCheckout(user)).state === "none"
 }
 
 function customerId(customer: CreemSubscription["customer"]): string {
@@ -225,7 +252,7 @@ async function writeSubscription(user: UserDocument & {_id: ObjectId}, subscript
 }
 
 // Paid subscriptions outrank open unpaid ones, which outrank closed ones.
-function subscriptionRank(status?: string): number {
+export function subscriptionRank(status?: string): number {
     if (status && isPaidSubscription(status)) return 2
     return hasOpenSubscription(status) ? 1 : 0
 }
@@ -313,9 +340,54 @@ export async function processCreemEvent(event: WebhookEventEntity): Promise<void
     }
 }
 
+// The local status a subscription event reports, or undefined for events that do not change subscription state.
+function subscriptionEventStatus(event: WebhookEventEntity): string | undefined {
+    switch (event.eventType) {
+        case "subscription.active":
+        case "subscription.paid":
+            return "active"
+        case "subscription.trialing":
+            return "trialing"
+        case "subscription.canceled":
+            return "canceled"
+        case "subscription.scheduled_cancel":
+            return "scheduled_cancel"
+        case "subscription.unpaid":
+            return "unpaid"
+        case "subscription.past_due":
+            return "past_due"
+        case "subscription.paused":
+            return "paused"
+        // The paid period ended, but Creem may still be retrying the payment, so its own status decides whether the subscription is closed.
+        case "subscription.expired":
+        case "subscription.update":
+            return "status" in event.object && typeof event.object.status === "string" ? event.object.status : undefined
+    }
+    return undefined
+}
+
+function eventProductId(event: WebhookEventEntity): string | undefined {
+    if (!("product" in event.object)) return undefined
+    const product = event.object.product
+    return typeof product === "string" ? product : product?.id
+}
+
 // Map each supported Creem event type to the local subscription update.
 async function applyCreemEvent(event: WebhookEventEntity): Promise<void> {
-    if (!("product" in event.object) || (typeof event.object.product === "string" ? event.object.product : event.object.product?.id) !== requireConfig("creemProProductId")) return
+    const productId = eventProductId(event)
+    if (!productId) return
+    if (productId !== requireConfig("creemProProductId")) {
+        // After the product ID changes in Admin, subscriptions already linked to an account keep receiving their updates.
+        // New subscriptions and checkouts for another product are still ignored.
+        const status = subscriptionEventStatus(event)
+        if (!status) return
+        const subscription = event.object as CreemSubscription
+        const db = await collections()
+        const linked = await db.users.findOne({creemSubscriptionId: subscription.id})
+        if (!linked?._id) return
+        await writeSubscription(linked as UserDocument & {_id: ObjectId}, subscription, status)
+        return
+    }
     if (event.eventType === "checkout.completed") {
         const userId = metadataUserId(event.object.metadata)
         const subscription = event.object.subscription
@@ -329,36 +401,6 @@ async function applyCreemEvent(event: WebhookEventEntity): Promise<void> {
         }
         return
     }
-
-    switch (event.eventType) {
-        case "subscription.active":
-            await applySubscriptionEvent(event.object, "active")
-            break
-        case "subscription.trialing":
-            await applySubscriptionEvent(event.object, "trialing")
-            break
-        case "subscription.canceled":
-            await applySubscriptionEvent(event.object, "canceled")
-            break
-        case "subscription.scheduled_cancel":
-            await applySubscriptionEvent(event.object, "scheduled_cancel")
-            break
-        case "subscription.paid":
-            await applySubscriptionEvent(event.object, "active")
-            break
-        case "subscription.expired":
-            await applySubscriptionEvent(event.object, "expired")
-            break
-        case "subscription.unpaid":
-            await applySubscriptionEvent(event.object, "unpaid")
-            break
-        case "subscription.update":
-            await applySubscriptionEvent(event.object, event.object.status)
-            break
-        case "subscription.past_due":
-            await applySubscriptionEvent(event.object, "past_due")
-            break
-        case "subscription.paused":
-            await applySubscriptionEvent(event.object, "paused")
-    }
+    const status = subscriptionEventStatus(event)
+    if (status) await applySubscriptionEvent(event.object as CreemSubscription, status)
 }

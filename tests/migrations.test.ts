@@ -23,9 +23,14 @@ function memoryCollection(documents: Document[] = []) {
             return {modifiedCount: matching.length}
         },
         async deleteMany(filter: Document) {
+            let deletedCount = 0
             for (let index = documents.length - 1; index >= 0; index--) {
-                if (matches(documents[index]!, filter)) documents.splice(index, 1)
+                if (matches(documents[index]!, filter)) {
+                    documents.splice(index, 1)
+                    deletedCount++
+                }
             }
+            return {deletedCount}
         },
         async updateOne(filter: Document, update: {$set?: Document}, options?: {upsert?: boolean}) {
             let document = documents.find((document) => matches(document, filter))

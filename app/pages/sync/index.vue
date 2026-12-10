@@ -187,9 +187,16 @@ async function taskAction(task: SyncTaskSummary, action: "run" | "pause" | "resu
     }
 }
 
-function providerFor(accountId: string) {
-    return accounts.value.find((account) => account.id === String(accountId))?.provider || "spotify"
+// Undefined when the account was removed, as with paused tasks of removed browser-extension accounts.
+function providerFor(accountId: string): Provider | undefined {
+    return accountProvider(String(accountId))
 }
+
+function hasMissingAccount(task: SyncTaskSummary) {
+    return !providerFor(task.source.providerAccountId) || !providerFor(task.destination.providerAccountId)
+}
+
+const missingAccountMessage = "A connected account of this task was removed. Delete the task and create a new one."
 
 function formatDate(value?: string) {
     return value ? new Intl.DateTimeFormat(undefined, {dateStyle: "medium", timeStyle: "short"}).format(new Date(value)) : "Not run yet"
@@ -396,13 +403,15 @@ onUnmounted(() => {
                         </template>
                     </h3>
                     <div class="task-providers">
-                        <ProviderBadge :provider="providerFor(task.source.providerAccountId)" />
+                        <ProviderBadge v-if="providerFor(task.source.providerAccountId)" :provider="providerFor(task.source.providerAccountId)!" />
+                        <span v-else class="provider-badge provider-missing" :title="missingAccountMessage">Removed account</span>
                         <span class="sync-direction">
                             <ArrowRight v-if="isOneWay(task)" :size="15" />
                             <ArrowLeftRight v-else :size="15" />
                             <span class="sr-only">{{ isOneWay(task) ? "mirrors to" : "syncs with" }}</span>
                         </span>
-                        <ProviderBadge :provider="providerFor(task.destination.providerAccountId)" />
+                        <ProviderBadge v-if="providerFor(task.destination.providerAccountId)" :provider="providerFor(task.destination.providerAccountId)!" />
+                        <span v-else class="provider-badge provider-missing" :title="missingAccountMessage">Removed account</span>
                     </div>
                     <div class="task-actions">
                         <NuxtLink class="icon-button" :class="{'has-alert': Boolean(task.latestRun?.skipped)}" :to="`/sync/${task.id}`" title="View run details">
@@ -411,8 +420,8 @@ onUnmounted(() => {
                         <button
                             class="icon-button"
                             type="button"
-                            :title="isSyncInProgress(task) ? syncTaskBusyMessage : 'Run now'"
-                            :disabled="busyTask === task.id || isSyncInProgress(task) || task.status === 'paused'"
+                            :title="isSyncInProgress(task) ? syncTaskBusyMessage : hasMissingAccount(task) ? missingAccountMessage : 'Run now'"
+                            :disabled="busyTask === task.id || isSyncInProgress(task) || task.status === 'paused' || hasMissingAccount(task)"
                             @click="taskAction(task, 'run')"
                         >
                             <LoaderCircle v-if="busyTask === task.id || isSyncInProgress(task)" class="spin" :size="18" /><Play v-else :size="18" />
@@ -420,8 +429,8 @@ onUnmounted(() => {
                         <button
                             class="icon-button"
                             type="button"
-                            :title="isSyncInProgress(task) ? syncTaskBusyMessage : task.status === 'paused' ? 'Resume' : 'Pause'"
-                            :disabled="busyTask === task.id || isSyncInProgress(task)"
+                            :title="isSyncInProgress(task) ? syncTaskBusyMessage : task.status === 'paused' ? (hasMissingAccount(task) ? missingAccountMessage : 'Resume') : 'Pause'"
+                            :disabled="busyTask === task.id || isSyncInProgress(task) || (task.status === 'paused' && hasMissingAccount(task))"
                             @click="taskAction(task, task.status === 'paused' ? 'resume' : 'pause')"
                         >
                             <Play v-if="task.status === 'paused'" :size="18" /><CirclePause v-else :size="18" />

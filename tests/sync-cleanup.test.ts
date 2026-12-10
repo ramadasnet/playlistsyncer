@@ -2,7 +2,7 @@ import {afterAll, afterEach, describe, expect, test} from "bun:test"
 import {createError} from "h3"
 import {ObjectId} from "mongodb"
 import type {UserDocument} from "../shared/types/domain"
-import {collections, ensureIndexes, syncRunRetentionSeconds} from "../server/data/collections"
+import {collections, ensureIndexes, syncRunRetentionSeconds, webhookEventRetentionSeconds} from "../server/data/collections"
 import type {OutboundEmail} from "../server/domain/mail/send"
 import {addMonths, buildInactiveAccountEmail, inactiveAccountDeletionDate, runSyncCleanup, syncCleanupDefaults, syncRunDeletionCutoff} from "../server/domain/sync-cleanup"
 import {closeDatabase} from "../server/utils/database"
@@ -188,9 +188,11 @@ describe.skipIf(!mongoUri)("sync cleanup against MongoDB", () => {
         ).insertedId
         const expiredMiss = (await db.searchMisses.insertOne({providerAccountId: userId, key: `expired-${suffix}`, expiresAt: new Date(now.getTime() - 1000)})).insertedId
         const liveMiss = (await db.searchMisses.insertOne({providerAccountId: userId, key: `live-${suffix}`, expiresAt: new Date(now.getTime() + 60_000)})).insertedId
+        const expiredEvent = (await db.webhookEvents.insertOne({eventId: `expired-${suffix}`, type: "subscription.paid", status: "processed", processedAt: new Date(now.getTime() - webhookEventRetentionSeconds * 1000 - 1000)})).insertedId
+        const liveEvent = (await db.webhookEvents.insertOne({eventId: `live-${suffix}`, type: "subscription.paid", status: "processed", processedAt: now})).insertedId
 
         try {
-            await runSyncCleanup({now, options: {runRetentionMonths: 24}, send: async () => false})
+            const result = await runSyncCleanup({now, options: {runRetentionMonths: 24}, send: async () => false})
             expect(await db.syncRuns.findOne({_id: expiredRun})).toBeNull()
             expect(await db.syncRuns.findOne({_id: keptRun})).not.toBeNull()
             expect(await db.sessions.findOne({_id: expiredSession})).toBeNull()
@@ -199,8 +201,16 @@ describe.skipIf(!mongoUri)("sync cleanup against MongoDB", () => {
             expect(await db.oauthTransactions.findOne({_id: liveOauth})).not.toBeNull()
             expect(await db.searchMisses.findOne({_id: expiredMiss})).toBeNull()
             expect(await db.searchMisses.findOne({_id: liveMiss})).not.toBeNull()
+            expect(result.webhookEventsDeleted).toBe(1)
+            expect(await db.webhookEvents.findOne({_id: expiredEvent})).toBeNull()
+            expect(await db.webhookEvents.findOne({_id: liveEvent})).not.toBeNull()
         } finally {
-            await Promise.all([db.sessions.deleteMany({_id: {$in: [expiredSession, liveSession]}}), db.oauthTransactions.deleteMany({_id: {$in: [expiredOauth, liveOauth]}}), db.searchMisses.deleteMany({_id: {$in: [expiredMiss, liveMiss]}})])
+            await Promise.all([
+                db.sessions.deleteMany({_id: {$in: [expiredSession, liveSession]}}),
+                db.oauthTransactions.deleteMany({_id: {$in: [expiredOauth, liveOauth]}}),
+                db.searchMisses.deleteMany({_id: {$in: [expiredMiss, liveMiss]}}),
+                db.webhookEvents.deleteMany({_id: {$in: [expiredEvent, liveEvent]}})
+            ])
         }
     })
 

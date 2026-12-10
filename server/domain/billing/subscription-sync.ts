@@ -6,7 +6,7 @@ import type {UserDocument} from "~~/shared/types/domain"
 import {collections} from "../../data/collections"
 import logger from "../../utils/logger"
 import {isShuttingDown} from "../../utils/shutdown"
-import {applySubscription, isPaidSubscription} from "./creem"
+import {applySubscription, isPaidSubscription, subscriptionRank, type ApplySubscriptionOutcome} from "./creem"
 
 export const subscriptionSyncPageSize = 100
 
@@ -68,10 +68,12 @@ async function findSubscriptionUser(subscription: SubscriptionEntity): Promise<U
     const linked = customer ? await db.users.findOne({creemCustomerId: customer}) : null
     if (linked) return linked
 
+    // The account named at checkout is authoritative. When it is gone or linked to another customer, an email match must not inherit the subscription.
     const metadataUserId = subscription.metadata?.userId
-    if (typeof metadataUserId === "string" && ObjectId.isValid(metadataUserId)) {
+    if (metadataUserId !== undefined && metadataUserId !== null && metadataUserId !== "") {
+        if (typeof metadataUserId !== "string" || !ObjectId.isValid(metadataUserId)) return null
         const byId = await db.users.findOne({_id: new ObjectId(metadataUserId)})
-        if (byId && canLink(byId, customer)) return byId
+        return byId && canLink(byId, customer) ? byId : null
     }
 
     const email = customerEmail(subscription.customer)
@@ -79,6 +81,39 @@ async function findSubscriptionUser(subscription: SubscriptionEntity): Promise<U
     const matches = await db.users.find({email}).limit(2).toArray()
     if (matches.length === 1 && matches[0] && canLink(matches[0], customer)) return matches[0]
     return null
+}
+
+/**
+ * Apply the subscription chosen for an account.
+ * The list was read before this write, so the account may hold a subscription it did not include, such as a new one a webhook stored since.
+ * A different stored subscription is replaced only when Creem's current state of it ranks below the chosen one, and only while it is still stored unchanged.
+ */
+async function applyChosenSubscription(source: CreemSubscriptionSource, known: Map<string, SubscriptionEntity>, userId: ObjectId, subscription: SubscriptionEntity): Promise<ApplySubscriptionOutcome> {
+    const db = await collections()
+    const current = await db.users.findOne({_id: userId})
+    if (!current?.creemSubscriptionId || current.creemSubscriptionId === subscription.id) {
+        return applySubscription(subscription, subscription.status, {userId, replaceDates: true, ifNotNewerThan: subscription.updatedAt})
+    }
+    // A subscription read in this run was already weighed against the chosen one; any other is read from Creem now.
+    let stored = known.get(current.creemSubscriptionId)
+    if (!stored) {
+        try {
+            stored = await source.get(current.creemSubscriptionId)
+        } catch (error) {
+            if (!isMissingSubscription(error)) throw error
+        }
+    }
+    const storedRank = subscriptionRank(stored?.status)
+    const chosenRank = subscriptionRank(subscription.status)
+    if (stored && (storedRank > chosenRank || (storedRank === chosenRank && updatedAt(stored) >= updatedAt(subscription)))) {
+        logger.info("Billing.subscriptionSync", `User ${userId.toHexString()}`, `Subscription ${subscription.id}`, `Kept subscription ${stored.id}`)
+        return "skipped"
+    }
+    return applySubscription(subscription, subscription.status, {
+        userId,
+        replaceDates: true,
+        onlyIfUnchanged: {subscriptionId: current.creemSubscriptionId, subscriptionUpdatedAt: current.creemSubscriptionUpdatedAt}
+    })
 }
 
 /**
@@ -95,8 +130,18 @@ export async function syncCreemSubscriptions(input: {source: CreemSubscriptionSo
     const seen = new Set<string>()
     const chosen = new Map<string, SubscriptionEntity>()
     const visited = new Set<number>()
+    // Subscriptions of another product, kept only when an account is already linked to them, as after the product ID changes in Admin.
+    const otherProduct = new Map<string, SubscriptionEntity>()
     let pageNumber = 1
     let listComplete = false
+    // Every subscription read in this run, by id.
+    const known = new Map<string, SubscriptionEntity>()
+    const choose = (subscription: SubscriptionEntity) => {
+        known.set(subscription.id, subscription)
+        result.checked++
+        const customer = customerId(subscription.customer)
+        chosen.set(customer, preferSubscription(chosen.get(customer), subscription))
+    }
 
     while (true) {
         if (stopping()) {
@@ -111,10 +156,11 @@ export async function syncCreemSubscriptions(input: {source: CreemSubscriptionSo
         const page = await input.source.search(pageNumber, pageSize)
         for (const subscription of page.items) {
             seen.add(subscription.id)
-            if (productIdOf(subscription.product) !== input.productId) continue
-            result.checked++
-            const customer = customerId(subscription.customer)
-            chosen.set(customer, preferSubscription(chosen.get(customer), subscription))
+            if (productIdOf(subscription.product) !== input.productId) {
+                otherProduct.set(subscription.id, subscription)
+                continue
+            }
+            choose(subscription)
         }
         const nextPage = page.pagination.nextPage
         if (nextPage == null || nextPage === pageNumber) {
@@ -130,6 +176,13 @@ export async function syncCreemSubscriptions(input: {source: CreemSubscriptionSo
     }
 
     const db = await collections()
+    if (otherProduct.size) {
+        const linked = await db.users.find({creemSubscriptionId: {$in: [...otherProduct.keys()]}}).toArray()
+        for (const user of linked) {
+            const subscription = user.creemSubscriptionId ? otherProduct.get(user.creemSubscriptionId) : undefined
+            if (subscription) choose(subscription)
+        }
+    }
     const missingUsers: {userId: ObjectId; subscriptionId: string; customerId?: string; subscriptionUpdatedAt?: Date}[] = []
     const local = await db.users.find({creemSubscriptionId: {$type: "string", $nin: [...seen]}}).toArray()
     for (const user of local) {
@@ -139,12 +192,10 @@ export async function syncCreemSubscriptions(input: {source: CreemSubscriptionSo
         }
         if (!user.creemSubscriptionId) continue
         try {
+            // A stored subscription is already linked, so its status is applied even for a product that is no longer current.
             const subscription = await input.source.get(user.creemSubscriptionId)
             seen.add(subscription.id)
-            if (productIdOf(subscription.product) !== input.productId) continue
-            result.checked++
-            const customer = customerId(subscription.customer)
-            chosen.set(customer, preferSubscription(chosen.get(customer), subscription))
+            choose(subscription)
         } catch (error) {
             if (isMissingSubscription(error) && user._id && user.creemSubscriptionId) {
                 missingUsers.push({userId: user._id, subscriptionId: user.creemSubscriptionId, customerId: user.creemCustomerId, subscriptionUpdatedAt: user.creemSubscriptionUpdatedAt})
@@ -191,7 +242,7 @@ export async function syncCreemSubscriptions(input: {source: CreemSubscriptionSo
             break
         }
         try {
-            const outcome = await applySubscription(subscription, subscription.status, {userId: user._id, replaceDates: true, ifNotNewerThan: subscription.updatedAt})
+            const outcome = await applyChosenSubscription(input.source, known, user._id!, subscription)
             if (outcome === "skipped") {
                 result.unchanged++
                 continue
@@ -220,14 +271,15 @@ export async function syncCreemSubscriptions(input: {source: CreemSubscriptionSo
                 replaceDates: true,
                 onlyIfUnchanged: {subscriptionId: user.subscriptionId, subscriptionUpdatedAt: user.subscriptionUpdatedAt}
             })
-            if (outcome === "skipped") {
+            // Unchanged means an earlier run already marked it canceled.
+            if (outcome === "skipped" || outcome === "unchanged") {
                 result.unchanged++
                 continue
             }
             result.missing++
             logger.warn("Billing.subscriptionSync", `User ${user.userId.toHexString()}`, `Subscription ${user.subscriptionId}`, "Creem has no subscription; marking it canceled")
             if (outcome === "missing") result.unmatched++
-            else result[outcome]++
+            else result.updated++
         } catch (error) {
             result.failed++
             logger.error("Billing.subscriptionSync", `User ${user.userId.toHexString()}`, `Subscription ${user.subscriptionId}`, error)

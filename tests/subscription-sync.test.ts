@@ -1,11 +1,13 @@
 import {afterAll, beforeEach, describe, expect, spyOn, test} from "bun:test"
 import {CreemError} from "creem/models/errors"
 import type {SubscriptionEntity, WebhookEventEntity} from "creem/models/components"
+import {Checkouts} from "creem/sdk/checkouts.js"
 import {Subscriptions} from "creem/sdk/subscriptions.js"
 import {ObjectId, type Filter, type UpdateFilter} from "mongodb"
 import type {UserDocument, WebhookEventDocument} from "../shared/types/domain"
 import * as collectionsModule from "../server/data/collections"
-import {applySubscription, processCreemEvent} from "../server/domain/billing/creem"
+import {startCheckout} from "../server/domain/billing/checkout"
+import {applySubscription, hasOpenSubscription, processCreemEvent} from "../server/domain/billing/creem"
 import {syncCreemSubscriptions, type CreemSubscriptionSource} from "../server/domain/billing/subscription-sync"
 import {getServerConfig} from "../server/utils/config"
 
@@ -34,6 +36,10 @@ const db = {
             Object.assign(user, change.$set)
             for (const key of Object.keys(change.$unset ?? {})) delete user[key as keyof UserDocument]
             return {matchedCount: 1, modifiedCount: 1}
+        },
+        findOneAndUpdate: async (filter: Filter<UserDocument>, update: UpdateFilter<UserDocument>) => {
+            const written = await db.users.updateOne(filter, update)
+            return written.matchedCount ? (users.find((item) => matches(item, filter)) ?? users.find((item) => item._id!.equals(filter._id as ObjectId))) : null
         }
     },
     webhookEvents: {
@@ -361,6 +367,86 @@ describe("subscription sync", () => {
         expect(user.creemSubscriptionStatus).toBe("active")
     })
 
+    test("does not fall back to an email match when the checkout metadata names an account that is gone", async () => {
+        const byEmail = addUser({email: "reused@example.com"})
+        const source: CreemSubscriptionSource = {
+            search: async () =>
+                page(
+                    [
+                        subscription({
+                            id: "sub-former",
+                            customer: {id: "cus-former", email: "reused@example.com", mode: "test", object: "customer", country: "NL", createdAt: new Date(), updatedAt: new Date()},
+                            metadata: {userId: new ObjectId().toHexString()}
+                        })
+                    ],
+                    null
+                ),
+            get: async () => {
+                throw new Error("listed subscriptions do not need a lookup")
+            }
+        }
+
+        const result = await syncCreemSubscriptions({source, productId})
+        expect(result).toMatchObject({updated: 0, unmatched: 1})
+        expect(byEmail.creemCustomerId).toBeUndefined()
+        expect(byEmail.creemSubscriptionId).toBeUndefined()
+    })
+
+    test("a subscription already marked canceled as missing is not counted as missing again", async () => {
+        const user = addUser({creemCustomerId: "cus-1", creemSubscriptionId: "sub-gone", creemSubscriptionStatus: "active"})
+        const source: CreemSubscriptionSource = {
+            search: async () => page([], null),
+            get: async () => {
+                throw notFound()
+            }
+        }
+
+        expect(await syncCreemSubscriptions({source, productId})).toMatchObject({missing: 1, updated: 1})
+        expect(user.creemSubscriptionStatus).toBe("canceled")
+        expect(await syncCreemSubscriptions({source, productId})).toMatchObject({missing: 0, updated: 0, unchanged: 1})
+    })
+
+    test("keeps updating subscriptions linked to a product that is no longer current", async () => {
+        const listed = addUser({creemCustomerId: "cus-1", creemSubscriptionId: "sub-listed", creemSubscriptionStatus: "active"})
+        const stored = addUser({creemCustomerId: "cus-2", creemSubscriptionId: "sub-stored", creemSubscriptionStatus: "active"})
+        const unlinked = addUser({creemCustomerId: "cus-3"})
+        const source: CreemSubscriptionSource = {
+            search: async () => page([subscription({id: "sub-listed", customer: "cus-1", product: "prod_retired", status: "canceled"}), subscription({id: "sub-unlinked", customer: "cus-3", product: "prod_retired", status: "active"})], null),
+            get: async (id) => {
+                if (id !== "sub-stored") throw new Error(`unexpected lookup of ${id}`)
+                return subscription({id: "sub-stored", customer: "cus-2", product: "prod_retired", status: "canceled"})
+            }
+        }
+
+        const result = await syncCreemSubscriptions({source, productId})
+        expect(result).toMatchObject({checked: 2, updated: 2, failed: 0})
+        expect(listed.creemSubscriptionStatus).toBe("canceled")
+        expect(stored.creemSubscriptionStatus).toBe("canceled")
+        expect(unlinked.creemSubscriptionId).toBeUndefined()
+    })
+
+    test("does not overwrite a new subscription a webhook stored after the Creem list was read", async () => {
+        const user = addUser({creemCustomerId: "cus-1", creemSubscriptionId: "sub-a", creemSubscriptionStatus: "canceled", creemSubscriptionUpdatedAt: new Date("2026-05-01T00:00:00.000Z")})
+        const paidAt = new Date("2026-10-01T00:00:00.000Z")
+        const lookups: string[] = []
+        const source: CreemSubscriptionSource = {
+            search: async () => {
+                // The webhook lands after the stored subscriptions were compared with the list, before the account is matched.
+                beforeNextUserRead = () => Object.assign(user, {creemSubscriptionId: "sub-b", creemSubscriptionStatus: "active", creemSubscriptionUpdatedAt: paidAt})
+                return page([subscription({id: "sub-a", status: "canceled", updatedAt: new Date("2026-06-01T00:00:00.000Z")})], null)
+            },
+            get: async (id) => {
+                lookups.push(id)
+                return subscription({id: "sub-b", status: "active", updatedAt: paidAt})
+            }
+        }
+
+        const result = await syncCreemSubscriptions({source, productId})
+        expect(lookups).toEqual(["sub-b"])
+        expect(result).toMatchObject({updated: 0, unchanged: 1, failed: 0})
+        expect(user).toMatchObject({creemSubscriptionId: "sub-b", creemSubscriptionStatus: "active"})
+    })
+
     test("subscription events update payment dates they include and leave the others in place", async () => {
         const next = new Date("2027-09-01T00:00:00.000Z")
         const last = new Date("2026-10-01T00:00:00.000Z")
@@ -510,5 +596,124 @@ describe("subscription webhooks that arrive before checkout.completed", () => {
         expect(user).toMatchObject({creemCustomerId: "cus-1", creemSubscriptionId: "sub-1", creemSubscriptionStatus: "active"})
         expect(user.creemCheckoutId).toBeUndefined()
         expect(user.creemCheckoutStartedAt).toBeUndefined()
+    })
+
+    test("subscription.expired stores Creem's status, so a subscription still retrying payment stays open", async () => {
+        const user = addUser({creemCustomerId: "cus-1", creemSubscriptionId: "sub-1", creemSubscriptionStatus: "active"})
+        await processCreemEvent(event("evt-6", "subscription.expired", subscription({status: "past_due", updatedAt: new Date("2026-07-01T00:00:00.000Z")})))
+        expect(user.creemSubscriptionStatus).toBe("past_due")
+        expect(hasOpenSubscription(user.creemSubscriptionStatus)).toBe(true)
+    })
+
+    test("events for a retired product still update the subscription linked to an account", async () => {
+        const linked = addUser({creemCustomerId: "cus-1", creemSubscriptionId: "sub-old", creemSubscriptionStatus: "active"})
+        const unlinked = addUser({creemCustomerId: "cus-2"})
+        await processCreemEvent(event("evt-7", "subscription.canceled", {...subscription({id: "sub-old", status: "canceled", updatedAt: new Date("2026-07-01T00:00:00.000Z")}), product: "prod_retired"}))
+        await processCreemEvent(event("evt-8", "subscription.active", {...subscription({id: "sub-other", customer: "cus-2"}), product: "prod_retired"}))
+        expect(linked.creemSubscriptionStatus).toBe("canceled")
+        expect(unlinked.creemSubscriptionId).toBeUndefined()
+        expect(webhookRows.get("evt-8")?.status).toBe("processed")
+    })
+})
+
+describe("subscription checkout", () => {
+    const config = getServerConfig()
+    const original = {productId: config.creemProProductId, apiKey: config.creemApiKey, webhookSecret: config.creemWebhookSecret}
+    let checkouts: {id: string; status: string; checkoutUrl?: string; product: string}[] = []
+    let onCreate: (() => void) | undefined
+    let createFails = false
+    const createSpy = spyOn(Checkouts.prototype, "create").mockImplementation(async (request) => {
+        onCreate?.()
+        if (createFails) throw new Error("Creem unavailable")
+        const created = {id: `ch-${checkouts.length + 1}`, status: "pending", checkoutUrl: `https://creem.test/ch-${checkouts.length + 1}`, product: request.productId}
+        checkouts.push(created)
+        return created as never
+    })
+    const retrieveSpy = spyOn(Checkouts.prototype, "retrieve").mockImplementation(async (id: string) => {
+        const found = checkouts.find((item) => item.id === id)
+        if (!found) throw notFound()
+        return found as never
+    })
+
+    beforeEach(() => {
+        users.splice(0)
+        checkouts = []
+        onCreate = undefined
+        createFails = false
+        createSpy.mockClear()
+        retrieveSpy.mockClear()
+        Object.assign(config, {creemProProductId: productId, creemApiKey: config.creemApiKey || "creem-test-key", creemWebhookSecret: config.creemWebhookSecret || "creem-test-secret"})
+    })
+
+    afterAll(() => {
+        createSpy.mockRestore()
+        retrieveSpy.mockRestore()
+        Object.assign(config, {creemProProductId: original.productId, creemApiKey: original.apiKey, creemWebhookSecret: original.webhookSecret})
+    })
+
+    function subscriber(fields: Partial<UserDocument> = {}) {
+        return addUser({email: "listener@example.com", ...fields}) as UserDocument & {_id: ObjectId}
+    }
+
+    test("records the checkout, then hands the same payable checkout out again", async () => {
+        const user = subscriber()
+        expect(await startCheckout({...user})).toBe("https://creem.test/ch-1")
+        expect(user.creemCheckoutId).toBe("ch-1")
+        expect(user.creemCheckoutStartedAt).toBeInstanceOf(Date)
+
+        expect(await startCheckout({...user})).toBe("https://creem.test/ch-1")
+        expect(createSpy).toHaveBeenCalledTimes(1)
+    })
+
+    test("refuses a second checkout while another request is still creating one", async () => {
+        const user = subscriber()
+        let second: Promise<string> | undefined
+        onCreate = () => {
+            second ??= startCheckout({...user})
+        }
+        expect(await startCheckout({...user})).toBe("https://creem.test/ch-1")
+        await expect(second).rejects.toMatchObject({statusCode: 409})
+        expect(createSpy).toHaveBeenCalledTimes(1)
+        expect(user.creemCheckoutId).toBe("ch-1")
+    })
+
+    test("keeps a paid checkout reserved until its webhook is applied", async () => {
+        const user = subscriber({creemCheckoutId: "ch-paid", creemCheckoutStartedAt: new Date()})
+        checkouts.push({id: "ch-paid", status: "completed", product: productId})
+        await expect(startCheckout({...user})).rejects.toMatchObject({statusCode: 409})
+        expect(createSpy).not.toHaveBeenCalled()
+        expect(user.creemCheckoutId).toBe("ch-paid")
+    })
+
+    test("replaces an expired checkout with a new one", async () => {
+        const user = subscriber({creemCheckoutId: "ch-old", creemCheckoutStartedAt: new Date()})
+        checkouts.push({id: "ch-old", status: "expired", product: productId})
+        expect(await startCheckout({...user})).toBe("https://creem.test/ch-2")
+        expect(user.creemCheckoutId).toBe("ch-2")
+    })
+
+    test("releases the reservation when Creem cannot create the checkout", async () => {
+        const user = subscriber()
+        createFails = true
+        await expect(startCheckout({...user})).rejects.toThrow("Creem unavailable")
+        expect(user.creemCheckoutStartedAt).toBeUndefined()
+        expect(user.creemCheckoutId).toBeUndefined()
+    })
+
+    test("does not hand out a link when a subscription was stored meanwhile, but keeps tracking the checkout", async () => {
+        const user = subscriber()
+        onCreate = () => Object.assign(user, {creemSubscriptionId: "sub-1", creemSubscriptionStatus: "active"})
+        await expect(startCheckout({...user})).rejects.toMatchObject({statusCode: 409})
+        expect(user.creemCheckoutId).toBe("ch-1")
+    })
+
+    test("does not reserve an account that is being deleted or already subscribed", async () => {
+        const deleting = subscriber({deletionStartedAt: new Date()})
+        await expect(startCheckout({...deleting})).rejects.toMatchObject({statusCode: 409})
+        const subscribed = subscriber({creemSubscriptionStatus: "active"})
+        await expect(startCheckout({...subscribed, creemSubscriptionStatus: undefined})).rejects.toMatchObject({statusCode: 409})
+        expect(createSpy).not.toHaveBeenCalled()
+        expect(deleting.creemCheckoutStartedAt).toBeUndefined()
+        expect(subscribed.creemCheckoutStartedAt).toBeUndefined()
     })
 })

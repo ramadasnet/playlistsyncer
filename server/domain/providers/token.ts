@@ -68,6 +68,10 @@ async function refreshAccessToken(account: ProviderAccountDocument): Promise<str
 
 // Return a usable access token, persisting refreshed credentials when needed.
 export async function getAccessToken(account: ProviderAccountDocument, options?: {force?: boolean}): Promise<string> {
+    // Rows written before the browser-extension migration may hold no token.
+    if (!account.accessToken) {
+        throw createError({statusCode: 409, statusMessage: `${account.provider} must be reconnected`})
+    }
     if (!options?.force && !accessTokenNeedsRefresh(account.tokenExpiresAt)) {
         return decryptSecret(account.accessToken)
     }

@@ -16,6 +16,7 @@ export default defineEventHandler(async (event) => {
     const portal = await getCreem().customers.generateBillingLinks({
         customerId: user.creemCustomerId
     })
+    if (!portal.customerPortalLink) throw createError({statusCode: 502, statusMessage: "Creem did not return a billing link"})
     logger.info("Billing.portal", `User ${user._id!.toHexString()}`, "Portal link created")
     return {url: portal.customerPortalLink}
 })

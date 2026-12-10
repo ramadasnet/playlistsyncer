@@ -44,6 +44,7 @@ usePageSeo({
                     <li>Track metadata, such as titles, artists, albums, and durations</li>
                     <li>Sync tasks, run history, and unmatched track matches</li>
                     <li>Weekly summary preferences</li>
+                    <li>Optional subscription details from Creem, such as the customer identifier, subscription status, and payment dates</li>
                 </ul>
                 <h3>Security of your personal information</h3>
                 <p>
