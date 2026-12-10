@@ -104,6 +104,9 @@ export interface UserDocument {
     creemCurrentPeriodStartDate?: Date
     creemCurrentPeriodEndDate?: Date
     creemCanceledAt?: Date
+    // Set when a Creem checkout opens and cleared when it completes or expires, so the account is not deleted under a payment in flight.
+    creemCheckoutId?: string
+    creemCheckoutStartedAt?: Date
     weeklySyncSummaryEnabled?: boolean
     weeklySyncSummarySentAt?: Date
     weeklySyncSummaryLeaseExpiresAt?: Date

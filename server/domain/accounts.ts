@@ -5,20 +5,18 @@ import type {ObjectId} from "mongodb"
 import type {ProviderAccountDocument, UserDocument} from "~~/shared/types/domain"
 import {runningRunIsCurrent, syncLeaseDurationMs, syncTaskBusyMessage} from "../../shared/sync-task-activity"
 import {collections} from "../data/collections"
-import {hasOpenSubscription} from "./billing/creem"
+import {isUserDeletionPending, noDeletionPendingFilter} from "./account-deletion-flag"
+import {closedSubscriptionFilter, hasOpenSubscription, hasPendingCheckout, noPendingCheckoutFilter, settlePendingCheckout} from "./billing/creem"
 import {getProviderAdapter} from "./providers"
 import {isProviderEnabled} from "../utils/provider-availability"
 import {withUserLock} from "../utils/user-lock"
 import logger from "../utils/logger"
 import {sendUserEventWebhooks} from "./user-webhooks"
 
-// A deletion flag this old means the deleting process died, so it must not block the user forever.
-export const userDeletionFlagTtlMs = 10 * 60 * 1000
+export {isUserDeletionPending, userDeletionFlagTtlMs} from "./account-deletion-flag"
 
-// True while a recently started account deletion may still be removing this user's tasks.
-export function isUserDeletionPending(user: Pick<UserDocument, "deletionStartedAt">, now = new Date()) {
-    return Boolean(user.deletionStartedAt && now.getTime() - user.deletionStartedAt.getTime() < userDeletionFlagTtlMs)
-}
+const openSubscriptionMessage = "Cancel your subscription from Manage billing before deleting your account"
+const pendingCheckoutMessage = "A subscription checkout is still in progress. Try again once it has completed or expired"
 
 // Resolve a playlist count without letting one provider failure hide the other accounts.
 export async function playlistCountForAccount(account: ProviderAccountDocument): Promise<number | undefined> {
@@ -118,15 +116,37 @@ export async function deleteUserAccount(user: UserDocument): Promise<void> {
     // Hold the task-creation lock for the whole deletion so a new task cannot appear after the reservation.
     await withUserLock(userId, async () => {
         const db = await collections()
-        const current = await db.users.findOne({_id: userId}, {projection: {creemSubscriptionStatus: 1}})
+        const now = new Date()
+        const current = await db.users.findOne({_id: userId})
         if (hasOpenSubscription(current?.creemSubscriptionStatus)) {
-            throw createError({statusCode: 409, statusMessage: "Cancel your subscription from Manage billing before deleting your account"})
+            throw createError({statusCode: 409, statusMessage: openSubscriptionMessage})
+        }
+        // A checkout can still become a subscription, so ask Creem whether it has expired before deleting the account it would bill.
+        if (current && hasPendingCheckout(current, now) && !(await settlePendingCheckout(current))) {
+            logger.warn("Accounts.deleteUser", `User ${userId.toHexString()}`, "Checkout still in progress")
+            throw createError({statusCode: 409, statusMessage: pendingCheckoutMessage})
+        }
+        // Flag the user before removing tasks so a task insert that slipped past this process's lock still sees it.
+        // The flag is set only while no subscription or checkout is open, in the same write, because billing webhooks run in another process.
+        const reserved = await db.users.updateOne({_id: userId, $and: [closedSubscriptionFilter(), noPendingCheckoutFilter(now), noDeletionPendingFilter(now)]}, {$set: {deletionStartedAt: now}})
+        if (!reserved.matchedCount) {
+            const latest = await db.users.findOne({_id: userId})
+            // A user already gone still has its leftover tasks and sessions removed below.
+            if (latest) {
+                const message = hasOpenSubscription(latest.creemSubscriptionStatus)
+                    ? openSubscriptionMessage
+                    : hasPendingCheckout(latest, now)
+                      ? pendingCheckoutMessage
+                      : isUserDeletionPending(latest, now)
+                        ? "This account is already being deleted"
+                        : "The account changed while it was being deleted. Try again"
+                logger.warn("Accounts.deleteUser", `User ${userId.toHexString()}`, message)
+                throw createError({statusCode: 409, statusMessage: message})
+            }
         }
         const leaseId = randomUUID()
         let removed = false
         try {
-            // Flag the user before removing tasks so a task insert that slipped past this process's lock still sees it.
-            await db.users.updateOne({_id: userId}, {$set: {deletionStartedAt: new Date()}})
             const reservation = await reserveTasksForDeletion(userId, leaseId)
             if (!reservation.ok) {
                 logger.warn("Accounts.deleteUser", `User ${userId.toHexString()}`, syncTaskBusyMessage)
@@ -142,7 +162,7 @@ export async function deleteUserAccount(user: UserDocument): Promise<void> {
             logger.info("Accounts.deleteUser", `User ${userId.toHexString()}`, `Tasks ${taskIds.length}`)
         } catch (error) {
             // A failure halfway through the reservation still holds leases and the flag, so clear both before the error leaves.
-            if (!removed) await Promise.all([releaseTaskReservation(userId, leaseId), db.users.updateOne({_id: userId}, {$unset: {deletionStartedAt: ""}})])
+            if (!removed) await Promise.all([releaseTaskReservation(userId, leaseId), db.users.updateOne({_id: userId, deletionStartedAt: now}, {$unset: {deletionStartedAt: ""}})])
             throw error
         }
     })

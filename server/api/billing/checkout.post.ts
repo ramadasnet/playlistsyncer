@@ -1,4 +1,6 @@
 // Create a hosted subscription checkout for an eligible authenticated user.
+import {collections} from "../../data/collections"
+import {noDeletionPendingFilter} from "../../domain/account-deletion-flag"
 import {requireUser} from "../../domain/auth/session"
 import {getCreem, hasOpenSubscription} from "../../domain/billing/creem"
 import {getServerConfig, isCreemConfigured, requireConfig} from "../../utils/config"
@@ -21,7 +23,16 @@ export default defineEventHandler(async (event) => {
         successUrl: `${getServerConfig().appUrl}/account?checkout=success`,
         metadata: {userId: user._id!.toHexString()}
     })
-    logger.info("Billing.checkout", `User ${user._id!.toHexString()}`, "Checkout created")
     if (!checkout.checkoutUrl) throw createError({statusCode: 502, statusMessage: "Creem did not return a checkout link"})
+    // Record the checkout before handing out its link, so account deletion waits until it completes or expires.
+    // The write refuses an account already reserved for deletion, so no payment link is returned for it.
+    const now = new Date()
+    const db = await collections()
+    const recorded = await db.users.updateOne({_id: user._id!, ...noDeletionPendingFilter(now)}, {$set: {creemCheckoutId: checkout.id, creemCheckoutStartedAt: now}})
+    if (!recorded.matchedCount) {
+        logger.warn("Billing.checkout", `User ${user._id!.toHexString()}`, "Account deletion in progress")
+        throw createError({statusCode: 409, statusMessage: "This account is being deleted"})
+    }
+    logger.info("Billing.checkout", `User ${user._id!.toHexString()}`, `Checkout ${checkout.id}`, "Checkout created")
     return {url: checkout.checkoutUrl}
 })
