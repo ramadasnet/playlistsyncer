@@ -33,6 +33,7 @@ Syncs playlists between music providers (Spotify, YouTube Music, TIDAL, SoundClo
 ## Corner cases
 
 - `PLS_app_safeMode=true` blocks all writes to music providers and logs what would change
+- Help embeds RAGPulse when `ragpulse.projectId` is set; `ragpulse.url` is mirrored into CSP `frame-src` and `runtimeConfig.public.supportChatUrl`
 - Spotify OAuth uses `PLS_spotify_clientId` and `PLS_spotify_clientSecret`.
 - Last.fm uses its web authorization flow instead of OAuth. Loved Tracks is a single virtual playlist with set membership.
 - Creem PRO payments are optional. Configure the API key, yearly recurring product ID, and webhook signing secret together; add the one-time product ID to offer lifetime PRO. See [Subscriptions](README.md#subscriptions-creem).

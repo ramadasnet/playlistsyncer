@@ -20,7 +20,6 @@
         "musicApiBaseUrl": ""
     },
     "app": {
-        "chatlabHelpUrl": "https://api.chatlab.com/aichat/iframe?apiKey=e93d5608-6b9b-4d82-a414-927575080a94&iFrameMode=true&aichatbotProviderId=f9e9c5e4-6d1a-4b8c-8d3f-3f9e9c5e46d1",
         // Enable Nuxt DevTools (expensive instrumentation, development only).
         "devtools": false,
         "name": "PlaylistSyncer",
@@ -79,6 +78,11 @@
         "database": "playlistsyncer",
         // Firestore with MongoDB compatibility needs loadBalanced=true&tls=true&retryWrites=false in the URI.
         "uri": ""
+    },
+    "ragpulse": {
+        // Project embedded on the Help page; empty shows the support email instead.
+        "projectId": "HsQFz1qqaJtB0P1G",
+        "url": "https://chat.ragpulse.dev"
     },
     "security": {
         "schedulerSecret": "",

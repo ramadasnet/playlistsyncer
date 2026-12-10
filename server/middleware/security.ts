@@ -1,6 +1,7 @@
 // Add browser security headers, a strict CSP, and reject cross-site state mutations.
 import {randomBytes} from "node:crypto"
 import type {H3Event} from "h3"
+import {supportChatOrigin} from "../../shared/support-chat"
 import {getServerConfig} from "../utils/config"
 
 const mutationMethods = new Set(["POST", "PUT", "PATCH", "DELETE"])
@@ -11,6 +12,8 @@ const csrfHeader = "x-csrf-token"
 
 // Strict default CSP; inline styles and scripts stay allowed because Nuxt ships them during hydration.
 export function contentSecurityPolicy(): string {
+    const {ragpulseUrl, ragpulseProjectId} = getServerConfig()
+    const supportFrame = supportChatOrigin(ragpulseUrl, ragpulseProjectId)
     return [
         "default-src 'self'",
         // MusicKit JS asks the browser for Apple Music access; its authorization runs in an Apple popup.
@@ -19,8 +22,8 @@ export function contentSecurityPolicy(): string {
         "img-src 'self' data: blob: https:",
         "font-src 'self' data: https://fonts.gstatic.com",
         process.env.NODE_ENV === "production" ? "connect-src 'self' https://api.music.apple.com" : "connect-src 'self' ws: https://api.music.apple.com",
-        // The help page embeds the ChatLab assistant in an iframe, which falls back to default-src without this allowlist.
-        "frame-src 'self' https://api.chatlab.com https://authorize.music.apple.com",
+        // The help page embeds the RAGPulse assistant when configured; its origin needs an explicit frame-src allowance.
+        `frame-src 'self'${supportFrame ? ` ${supportFrame}` : ""} https://authorize.music.apple.com`,
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",

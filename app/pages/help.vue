@@ -1,9 +1,9 @@
 <script setup lang="ts">
 const config = useRuntimeConfig()
-const helpUrl = computed(() => config.public.chatlabHelpUrl || "")
+const chatUrl = computed(() => config.public.supportChatUrl || "")
 const supportEmail = computed(() => config.public.supportEmail || "")
 const description = computed(() => {
-    if (helpUrl.value) return "Chat with PlaylistSyncer support or email us if you need a human follow-up."
+    if (chatUrl.value) return "Chat with PlaylistSyncer support or email us if you need a human follow-up."
     if (supportEmail.value) return "Email PlaylistSyncer support if you need help."
     return "Find help for PlaylistSyncer."
 })
@@ -17,7 +17,7 @@ usePageSeo({
 <template>
     <div class="shell page-shell support-page">
         <PageHeading title="Help" :description="description" />
-        <iframe v-if="helpUrl" class="support-frame" :src="helpUrl" title="PlaylistSyncer support chat" loading="eager" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-write" />
+        <iframe v-if="chatUrl" class="support-frame" :src="chatUrl" title="PlaylistSyncer support chat" loading="eager" referrerpolicy="strict-origin-when-cross-origin" allow="clipboard-write" />
         <p v-else-if="supportEmail" class="support-email">
             <a :href="`mailto:${supportEmail}`">{{ supportEmail }}</a>
         </p>
