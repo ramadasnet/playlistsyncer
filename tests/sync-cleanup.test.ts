@@ -125,6 +125,7 @@ describe.skipIf(!mongoUri)("sync cleanup against MongoDB", () => {
         const toWarn = await createUser({email: `warn-${new ObjectId()}@example.com`, lastLoginAt: longAgo})
         const loggedInRecently = await createUser({email: `active-${new ObjectId()}@example.com`, lastLoginAt: recent})
         const subscriber = await createUser({email: `subscriber-${new ObjectId()}@example.com`, lastLoginAt: longAgo, creemSubscriptionStatus: "active"})
+        const warnedSubscriber = await createUser({email: `warned-subscriber-${new ObjectId()}@example.com`, lastLoginAt: longAgo, inactivityWarningSentAt: graceOver, creemSubscriptionStatus: "active"})
 
         const sent: OutboundEmail[] = []
         const result = await runSyncCleanup({now, appUrl: "https://app.example", send: async (message) => (sent.push(message), true)})
@@ -137,7 +138,7 @@ describe.skipIf(!mongoUri)("sync cleanup against MongoDB", () => {
         const remaining = (await db.users.find({_id: {$in: createdUserIds}}).toArray()).map((user) => user._id.toHexString())
         expect(remaining).not.toContain(warnedLongAgo.toHexString())
         expect(remaining).not.toContain(noEmail.toHexString())
-        for (const kept of [activeOwner, warnedRecently, toWarn, loggedInRecently, subscriber]) {
+        for (const kept of [activeOwner, warnedRecently, toWarn, loggedInRecently, subscriber, warnedSubscriber]) {
             expect(remaining).toContain(kept.toHexString())
         }
         expect(result.usersDeleted).toBe(2)
