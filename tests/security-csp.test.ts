@@ -14,6 +14,15 @@ describe("content security policy", () => {
         expect(frameSrc).toContain("https://chat.ragpulse.dev")
     })
 
+    test("allows the Umami analytics script and its event requests", () => {
+        const directives = contentSecurityPolicy().split("; ")
+        const scriptSrc = directives.find((directive) => directive.startsWith("script-src "))
+        const connectSrc = directives.find((directive) => directive.startsWith("connect-src "))
+
+        expect(scriptSrc).toContain("https://todeolho.ramadas.net")
+        expect(connectSrc).toContain("https://todeolho.ramadas.net")
+    })
+
     test("still forbids framing the app itself", () => {
         expect(contentSecurityPolicy()).toContain("frame-ancestors 'none'")
     })

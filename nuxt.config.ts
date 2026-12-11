@@ -1,4 +1,5 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import {umamiOrigin, umamiWebsiteId} from "./shared/analytics"
 import {isPublicSafeMode, parseBooleanEnvFlag} from "./shared/env-flag"
 import {supportChatUrl} from "./shared/support-chat"
 import {defaultSyncIntervalMinutes} from "./shared/sync-cadence"
@@ -18,7 +19,8 @@ export default defineNuxtConfig({
             link: [
                 {rel: "icon", type: "image/svg+xml", href: "/logo-mark.svg"},
                 {rel: "apple-touch-icon", href: "/apple-touch-icon.png"}
-            ]
+            ],
+            script: [{src: `${umamiOrigin}/script.js`, defer: true, "data-website-id": umamiWebsiteId}]
         }
     },
     css: ["~/assets/css/main.css"],
