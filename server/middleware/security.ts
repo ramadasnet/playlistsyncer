@@ -1,6 +1,7 @@
 // Add browser security headers, a strict CSP, and reject cross-site state mutations.
 import {randomBytes} from "node:crypto"
 import type {H3Event} from "h3"
+import {umamiOrigin} from "../../shared/analytics"
 import {supportChatOrigin} from "../../shared/support-chat"
 import {getServerConfig} from "../utils/config"
 
@@ -17,11 +18,12 @@ export function contentSecurityPolicy(): string {
     return [
         "default-src 'self'",
         // MusicKit JS asks the browser for Apple Music access; its authorization runs in an Apple popup.
-        "script-src 'self' 'unsafe-inline' https://js-cdn.music.apple.com",
+        // Umami analytics loads its script and posts page events to the same self-hosted origin.
+        `script-src 'self' 'unsafe-inline' https://js-cdn.music.apple.com ${umamiOrigin}`,
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "img-src 'self' data: blob: https:",
         "font-src 'self' data: https://fonts.gstatic.com",
-        process.env.NODE_ENV === "production" ? "connect-src 'self' https://api.music.apple.com" : "connect-src 'self' ws: https://api.music.apple.com",
+        `connect-src 'self'${process.env.NODE_ENV === "production" ? "" : " ws:"} https://api.music.apple.com ${umamiOrigin}`,
         // The help page embeds the RAGPulse assistant when configured; its origin needs an explicit frame-src allowance.
         `frame-src 'self'${supportFrame ? ` ${supportFrame}` : ""} https://authorize.music.apple.com`,
         "object-src 'none'",
