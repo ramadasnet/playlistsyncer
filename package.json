@@ -24,7 +24,7 @@
     },
     "dependencies": {
         "@pinia/nuxt": "^1.0.3",
-        "anyhow": "^3.4.0",
+        "anyhow": "^4.0.0",
         "creem": "^1.13.0",
         "lucide-vue-next": "^1.0.0",
         "mongodb": "^7.7.0",

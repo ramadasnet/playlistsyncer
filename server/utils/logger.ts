@@ -57,11 +57,15 @@ logger.setOptions({
     appName: "PlaylistSync",
     timestamp: process.env.NODE_ENV !== "production",
     levelOnConsole: true,
-    // anyhow 3.4 skips its built-in maskSecrets on info and debug, so masking runs as a custom preprocessor on every level.
+    // anyhow's built-in maskSecrets does not redact whole secret objects, so masking runs as a custom preprocessor.
     preprocessors: ["friendlyErrors", (args: unknown[]) => args.map((arg) => maskSecrets(arg))],
     uncaughtExceptions: true,
     unhandledRejections: true
 })
+
+// anyhow 4 skips custom preprocessors on debug(), so its arguments are masked before they reach anyhow.
+const debug = logger.debug
+logger.debug = (...args: unknown[]) => debug(...args.map((arg) => maskSecrets(arg)))
 
 if (process.env.NODE_ENV === "production" && parseBooleanEnvFlag(readSetting("logging.json")) === true) {
     logger.setOptions({levelOnConsole: false})

@@ -38,6 +38,22 @@ describe("logger secret masking", () => {
         })
     }
 
+    test("masks secret fields on debug", () => {
+        const levels = [...logger.options.levels]
+        logger.setOptions({levels: ["debug", ...levels]})
+        try {
+            const line = capture(() => logger.debug("Logger.test", {...secrets, provider: "spotify", token: {ciphertext: "token-secret"}}))
+
+            expect(line).toContain("spotify")
+            expect(line).toContain("[***]")
+            for (const secret of ["access-secret", "refresh-secret", "client-secret", "verifier-secret", "encryption-secret", "header-secret", "smtp-secret", "token-secret"]) {
+                expect(line).not.toContain(secret)
+            }
+        } finally {
+            logger.setOptions({levels})
+        }
+    })
+
     test("keeps the logged object and non-plain values intact", () => {
         const id = new ObjectId()
         const payload = {accessToken: "access-secret", userId: id}
