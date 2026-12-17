@@ -113,7 +113,7 @@ Provider API requests retry rate limits up to 5 times and honor cooldowns up to 
 
 Development logging output is timestamped and includes `INFO`, `WARN`, or `ERROR` plus a component name / reference such as `OAuth.finish` or `Sync.run`.
 
-Secrets will be masked automatically, except for `DEBUG` which might contain the full response or request trail.
+Known secret fields in logged objects are masked automatically across all log levels, including `DEBUG`.
 
 ## Settings
 
