@@ -78,7 +78,8 @@ describe("logger secret masking", () => {
 
         expect(line).toContain("spotify")
         expect(line).toContain("[***]")
-        expect(line).toContain("[truncated]")
+        // anyhow clones the arguments before custom preprocessors run, and the clone truncates deep values as "[...]".
+        expect(line).toContain("[...]")
         for (const secret of ["access-secret", "refresh-secret", "refresh-list-secret", "deep-secret-note"]) {
             expect(line).not.toContain(secret)
         }
