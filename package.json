@@ -1,6 +1,6 @@
 {
     "name": "playlistsyncer",
-    "version": "26.505.2005",
+    "version": "26.515.203",
     "type": "module",
     "private": true,
     "scripts": {
@@ -23,27 +23,27 @@
         "typecheck": "nuxt typecheck"
     },
     "dependencies": {
-        "@pinia/nuxt": "^1.0.3",
+        "@pinia/nuxt": "^1.0.4",
         "anyhow": "^4.0.2",
-        "creem": "^1.13.0",
+        "creem": "^1.14.0",
         "lucide-vue-next": "^1.0.0",
-        "mongodb": "^7.7.0",
-        "nodemailer": "^10.2.1",
-        "nuxt": "^4.6.2",
-        "oauth4webapi": "^3.8.8",
-        "pinia": "^4.1.0",
-        "pm2": "^7.1.1",
+        "mongodb": "^7.10.1",
+        "nodemailer": "^10.6.7",
+        "nuxt": "^4.7.1",
+        "oauth4webapi": "^3.8.9",
+        "pinia": "^4.1.1",
+        "pm2": "^7.1.4",
         "setmeup": "2.1.1",
-        "vue": "^3.5.44",
-        "vue-router": "^5.4.0",
+        "vue": "^3.5.47",
+        "vue-router": "^5.7.5",
         "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@types/node": "^26.6.5",
+        "@types/node": "^26.6.12",
         "@types/nodemailer": "^8.0.2",
-        "prettier": "^3.9.10",
+        "prettier": "^3.10.3",
         "typescript": "6",
-        "vue-tsc": "^3.3.13"
+        "vue-tsc": "^3.4.3"
     },
     "prettier": {
         "trailingComma": "none",
